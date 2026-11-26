@@ -114,8 +114,8 @@ const en = {
   'out3.perStudent': 'Per student, first year',
   'out3.range': '{low} to {high}',
   'out3.atLeast': 'at least {v}',
-  'out3.currentMeets': 'Your {n} unit setup reaches {ach} clean air changes per hour and meets both targets.',
-  'out3.currentShort': 'Your {n} unit setup reaches {ach} clean air changes per hour and falls short of the targets.',
+  'out3.currentMeets': 'Current setup, {n} × {type}: {ach} clean air changes per hour. Meets both targets.',
+  'out3.currentShort': 'Current setup, {n} × {type}: {ach} clean air changes per hour. Short of the targets.',
   'out3.costBasis': 'Prices are planning ranges, not quotes.',
 
   'honesty.heading': 'Read before acting',
@@ -258,8 +258,8 @@ const es = {
   'out3.perStudent': 'Por estudiante, primer año',
   'out3.range': '{low} a {high}',
   'out3.atLeast': 'al menos {v}',
-  'out3.currentMeets': 'Su equipo de {n} unidades logra {ach} cambios de aire limpio por hora y cumple ambas metas.',
-  'out3.currentShort': 'Su equipo de {n} unidades logra {ach} cambios de aire limpio por hora y no cumple las metas.',
+  'out3.currentMeets': 'Equipo actual, {n} × {type}: {ach} cambios de aire limpio por hora. Cumple ambas metas.',
+  'out3.currentShort': 'Equipo actual, {n} × {type}: {ach} cambios de aire limpio por hora. No cumple las metas.',
   'out3.costBasis': 'Los precios son rangos para planear, no cotizaciones.',
 
   'honesty.heading': 'Lea antes de actuar',

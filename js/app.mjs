@@ -230,6 +230,7 @@ function render() {
   $('c-per').textContent = range(b.perStudentLow, b.perStudentHigh);
   $('current-setup').textContent = t(L, plan.meetsTargetsNow ? 'out3.currentMeets' : 'out3.currentShort', {
     n: app.inputs.cleanerCount,
+    type: typeName,
     ach: formatNumber(L, on.cleanAch),
   });
 

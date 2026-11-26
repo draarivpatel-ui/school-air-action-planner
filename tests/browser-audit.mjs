@@ -362,6 +362,27 @@ async function auditReducedMotion(cdp, base) {
   await cdp.send('Target.closeTarget', { targetId });
 }
 
+async function auditWorstCase(cdp, base) {
+  const hash = 'lang=en&pm=500&room=gym&area=6000&ceil=20&kids=120&unit=cr_box&n=6';
+  for (const vp of [{ name: 'desktop', w: 1440, h: 900, dpr: 1, mobile: false }, { name: 'mobile', w: 390, h: 844, dpr: 2, mobile: true }]) {
+    const { page, targetId } = await openPage(cdp, base);
+    await page.send('Emulation.setDeviceMetricsOverride', { width: vp.w, height: vp.h, deviceScaleFactor: vp.dpr, mobile: vp.mobile });
+    await page.load(`${base}index.html#${hash}`);
+    const tag = `worst case ${vp.name}`;
+    check(`${tag}: AQI shows 500+ above the scale`, (await page.text('aqi-value')) === '500+' && (await page.text('aqi-pm')).includes('Above the top of the AQI scale'));
+    check(`${tag}: decision checks the emergency plan`, (await page.text('decision-headline')) === 'All activity indoors, check the emergency plan');
+    check(`${tag}: capped sizing warning is visible`, await page.eval("!document.getElementById('rec-capped').hidden") && (await page.text('rec-value')).startsWith('40+'));
+    check(`${tag}: capped budget reads as a minimum`, (await page.text('c-upfront')).startsWith('at least'));
+    check(`${tag}: no horizontal overflow`, await page.eval('document.documentElement.scrollWidth <= window.innerWidth'));
+    const contrast = await page.eval(CONTRAST_JS);
+    check(`${tag}: text contrast at least 4.5:1`, contrast.ratio >= 4.5, `worst ${contrast.ratio} at ${contrast.sel}`);
+    await page.eval("document.getElementById('out-decision').scrollIntoView({ block: 'start', behavior: 'instant' })");
+    await page.shot(`worst-${vp.name}.png`);
+    check(`${tag}: no console errors`, page.errors.length === 0, page.errors.join(' | '));
+    await cdp.send('Target.closeTarget', { targetId });
+  }
+}
+
 async function auditPrint(cdp, base) {
   const { page, targetId } = await openPage(cdp, base);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -412,6 +433,7 @@ async function main() {
     await auditViewport(cdp, base, { name: 'tablet', w: 820, h: 1180, dpr: 1, mobile: false });
     await auditViewport(cdp, base, { name: 'mobile', w: 390, h: 844, dpr: 2, mobile: true });
     await auditReducedMotion(cdp, base);
+    await auditWorstCase(cdp, base);
     await auditPrint(cdp, base);
     try { await cdp.send('Browser.close'); } catch { /* closing */ }
   } catch (err) {
@@ -422,7 +444,7 @@ async function main() {
     server.close();
   }
   // Rasterize the PDFs with macOS sips when present, for a visual look at the real print output.
-  for (const lang of ['en', 'es']) {
+  for (const lang of ['en', 'es', 'en-worst', 'es-worst']) {
     const pdf = join(OUT, `action-sheet-${lang}.pdf`);
     if (existsSync(pdf) && existsSync('/usr/bin/sips')) {
       try { execFileSync('/usr/bin/sips', ['-s', 'format', 'png', '-Z', '1400', pdf, '--out', join(OUT, `action-sheet-${lang}-pdf.png`)], { stdio: 'ignore' }); } catch { /* optional */ }
