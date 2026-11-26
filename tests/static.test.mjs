@@ -241,10 +241,14 @@ test('no home folder paths or personal emails in any text file', () => {
   assert.deepEqual(bad, []);
 });
 
-test('no NowCast claim in the page or app modules', () => {
-  for (const src of [html, ...Object.values(js).filter((s, i) => JS_FILES[i] !== 'js/epa-aqi.mjs')]) {
-    assert.ok(!/nowcast/i.test(src));
-  }
+test('NowCast is named only as an official-AQI caveat, never as a computed output', () => {
+  assert.ok(/AirNow NowCast uses multi-hour readings/.test(js['js/i18n.mjs']));
+  assert.ok(!/compute|calculat|live feed/i.test(js['js/i18n.mjs'].match(/out1\.screening[^\n]+/)[0]));
+});
+
+test('print sheet is hidden by CSS rather than a permanent aria-hidden attribute', () => {
+  assert.ok(!/<section class="sheet" id="sheet" aria-hidden="true"/.test(html));
+  assert.ok(/\.sheet \{ display: none; \}/.test(css));
 });
 
 test('package.json test script runs node --test single threaded', () => {

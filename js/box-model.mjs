@@ -62,8 +62,9 @@ export function sanitizeInputs(input) {
   const roomType = Object.prototype.hasOwnProperty.call(ROOM_TYPES, src.roomType) ? src.roomType : 'standard';
   const room = ROOM_TYPES[roomType];
   const cleanerType = Object.prototype.hasOwnProperty.call(CLEANER_TYPES, src.cleanerType) ? src.cleanerType : 'cr_box';
+  const pm = sanitizePm25(src.outdoorPm25);
   return {
-    outdoorPm25: sanitizePm25(src.outdoorPm25).value,
+    outdoorPm25: pm.valid ? pm.value : pm.raw,
     roomType,
     areaSqFt: Math.round(clampNumber(src.areaSqFt, LIMITS.areaSqFt.min, LIMITS.areaSqFt.max, room.areaSqFt)),
     ceilingFt: Math.round(clampNumber(src.ceilingFt, LIMITS.ceilingFt.min, LIMITS.ceilingFt.max, room.ceilingFt) * 10) / 10,
@@ -119,13 +120,9 @@ function roomState(s, count) {
   };
 }
 
-/** Does this count meet both targets: clean air changes and indoor PM2.5? */
+/** Does this count meet both modeled planning targets: clean air changes and unrounded indoor PM2.5? */
 export function meetsTargets(state) {
-  return state.cleanAch >= TARGET_CLEAN_ACH && truncTenth(state.indoorPm25) <= TARGET_INDOOR_PM25;
-}
-
-function truncTenth(v) {
-  return Math.floor(v * 10 + 1e-7) / 10;
+  return state.cleanAch >= TARGET_CLEAN_ACH && state.indoorPm25 <= TARGET_INDOOR_PM25;
 }
 
 /**
@@ -135,6 +132,7 @@ function truncTenth(v) {
  */
 export function recommendUnits(input) {
   const s = sanitizeInputs(input);
+  if (!sanitizePm25(s.outdoorPm25).valid) return { count: null, capped: false, inputValid: false };
   for (let n = 0; n <= MAX_RECOMMENDED_UNITS; n += 1) {
     if (meetsTargets(roomState(s, n))) return { count: n, capped: false };
   }
@@ -165,25 +163,56 @@ export function budgetFor(cleanerType, count, students) {
   };
 }
 
-/** Full planner result for the three outputs. */
+/** Full planner result for the three outputs. Invalid PM2.5 returns null metrics rather than a false plan. */
 export function planClassroom(input) {
   const s = sanitizeInputs(input);
+  const outdoor = pm25ToAqi(s.outdoorPm25);
+  const volumeFt3 = s.areaSqFt * s.ceilingFt;
+  if (!outdoor.inputValid) {
+    return {
+      inputs: s,
+      inputValid: false,
+      volumeFt3,
+      outdoor,
+      baseline: null,
+      withCleaners: null,
+      eachGain: null,
+      reductionPct: null,
+      minutesTo90: null,
+      curve: [],
+      endpointPm25: null,
+      flatReason: null,
+      hasDrop: false,
+      meetsTargetsNow: false,
+      recommended: { count: null, capped: false, inputValid: false, cleanAch: null, indoorPm25: null },
+      budget: null,
+      currentBudget: null,
+    };
+  }
   const baseline = roomState(s, 0);
   const withCleaners = roomState(s, s.cleanerCount);
   const rec = recommendUnits(s);
   const recState = roomState(s, rec.count);
   const reductionPct = baseline.indoorPm25 > 0
     ? ((baseline.indoorPm25 - withCleaners.indoorPm25) / baseline.indoorPm25) * 100 : 0;
+  const curve = decayCurve(baseline.indoorPm25, withCleaners.indoorPm25, withCleaners.totalRemovalAch);
+  const endpointPm25 = curve[curve.length - 1].pm25;
+  const hasDrop = baseline.indoorPm25 > withCleaners.indoorPm25;
+  const flatReason = s.outdoorPm25 === 0 ? 'zero_outdoor' : (s.cleanerCount === 0 ? 'no_cleaners' : null);
   return {
     inputs: s,
+    inputValid: true,
     volumeFt3: baseline.volumeFt3,
-    outdoor: pm25ToAqi(s.outdoorPm25),
+    outdoor,
     baseline: { ...baseline, aqi: pm25ToAqi(baseline.indoorPm25) },
     withCleaners: { ...withCleaners, aqi: pm25ToAqi(withCleaners.indoorPm25) },
     eachGain: withCleaners.cleanAch - baseline.cleanAch,
     reductionPct,
-    minutesTo90: s.cleanerCount > 0 ? minutesTo90(withCleaners.totalRemovalAch) : null,
-    curve: decayCurve(baseline.indoorPm25, withCleaners.indoorPm25, withCleaners.totalRemovalAch),
+    minutesTo90: hasDrop ? minutesTo90(withCleaners.totalRemovalAch) : null,
+    curve,
+    endpointPm25,
+    flatReason: hasDrop ? null : flatReason,
+    hasDrop,
     meetsTargetsNow: meetsTargets(withCleaners),
     recommended: { ...rec, cleanAch: recState.cleanAch, indoorPm25: recState.indoorPm25 },
     budget: budgetFor(s.cleanerType, rec.count, s.students),

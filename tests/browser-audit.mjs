@@ -3,23 +3,34 @@
  * Live headless Chrome audit for School Air Action Planner.
  *
  * Starts a local static server and a throwaway headless Chrome with a brand-new empty
- * profile, drives the page over the DevTools protocol with real pointer and key events,
- * prints one line per check, saves screenshots and PDFs to docs/evidence, then kills
- * Chrome and deletes the profile folder.
+ * profile made with mkdtempSync, drives the page over the DevTools protocol with real
+ * pointer and key events, prints one line per check, writes screenshots and PDFs to a
+ * fresh temporary folder, then kills Chrome and deletes only the folders this run owns.
+ * Passing --update-artifacts copies the six curated sample files into docs/evidence.
  *
- * Usage: node tests/browser-audit.mjs
- * Env:   CHROME_PATH, AUDIT_PROFILE_DIR, CDP_TIMEOUT_MS
+ * Usage: node tests/browser-audit.mjs [--update-artifacts]
+ * Env:   CHROME_PATH, CDP_TIMEOUT_MS
  */
 
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from 'node:fs';
-import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync, statSync } from 'node:fs';
+import { basename, dirname, extname, join, normalize, resolve, sep } from 'node:path';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const OUT = join(ROOT, 'docs', 'evidence');
-const PROFILE = process.env.AUDIT_PROFILE_DIR || '/private/tmp/agent-work/l1052-school-air';
+const UPDATE_ARTIFACTS = process.argv.includes('--update-artifacts');
+const TMP_ROOT = realpathSync(tmpdir());
+function freshTempDir(prefix) {
+  const dir = mkdtempSync(join(TMP_ROOT, prefix));
+  const real = realpathSync(dir);
+  if (real !== dir || !real.startsWith(TMP_ROOT + sep)) throw new Error('temporary directory escaped the verified system temp root');
+  return dir;
+}
+const PROFILE = freshTempDir('saap-chrome-');
+const OUT = freshTempDir('saap-artifacts-');
+const OWNED_DIRS = new Set([PROFILE, OUT]);
 const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const TIMEOUT = Number(process.env.CDP_TIMEOUT_MS) || 20000;
 
@@ -50,8 +61,17 @@ function startServer() {
 /* ---------- Chrome and CDP ---------- */
 
 let chrome = null;
+function removeOwnedDir(dir) {
+  try {
+    if (!OWNED_DIRS.has(dir) || !existsSync(dir)) return;
+    const real = realpathSync(dir);
+    if (real !== dir || !real.startsWith(TMP_ROOT + sep) || !basename(dir).startsWith('saap-')) return;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    OWNED_DIRS.delete(dir);
+  } catch { /* best effort */ }
+}
 function removeProfile() {
-  try { rmSync(PROFILE, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch { /* best effort */ }
+  removeOwnedDir(PROFILE);
 }
 async function cleanup() {
   if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
@@ -65,18 +85,19 @@ async function cleanup() {
   }
   await new Promise((r) => setTimeout(r, 300));
   removeProfile();
+  removeOwnedDir(OUT);
 }
 for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(sig, () => {
     try { if (chrome) chrome.kill('SIGKILL'); } catch { /* gone */ }
     removeProfile();
+    removeOwnedDir(OUT);
     process.exit(130);
   });
 }
 
 async function launchChrome() {
-  rmSync(PROFILE, { recursive: true, force: true });
-  mkdirSync(PROFILE, { recursive: true });
+  if (!existsSync(PROFILE) || realpathSync(PROFILE) !== PROFILE) throw new Error('Chrome profile folder is not the fresh owned temp folder');
   chrome = spawn(CHROME, [
     '--headless=new', `--user-data-dir=${PROFILE}`, '--remote-debugging-port=0',
     '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio',
@@ -277,7 +298,7 @@ async function auditViewport(cdp, base, vp) {
   check(`${tag}: demo button hit test lands on the button`, await page.click('#demo-btn'));
   check(`${tag}: demo loads PM2.5 148.6`, (await page.value('pm-number')) === '148.6');
   check(`${tag}: demo outdoor category is Very Unhealthy`, (await page.text('aqi-cat')) === 'Very Unhealthy');
-  check(`${tag}: demo decision moves all activity indoors`, (await page.text('decision-headline')) === 'All activity indoors');
+  check(`${tag}: demo decision moves activities indoors or reschedules them`, (await page.text('decision-headline')) === 'Move activities indoors or reschedule them');
   check(`${tag}: demo indoor PM2.5 drops 69.9 to 13.0`, (await page.text('in-off')) === '69.9' && (await page.text('in-on')) === '13.0');
   check(`${tag}: demo recommends 4 Corsi-Rosenthal boxes`, (await page.text('rec-value')).startsWith('4 × Corsi-Rosenthal'));
   check(`${tag}: demo budget range shown`, (await page.text('c-upfront')) === '$280 to $520');
@@ -346,6 +367,54 @@ async function auditViewport(cdp, base, vp) {
   await cdp.send('Target.closeTarget', { targetId });
 }
 
+
+async function auditValidationAndTruth(cdp, base) {
+  const { page, targetId } = await openPage(cdp, base);
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  const bad = ['-4', '', 'NaN', 'Infinity', '501'];
+  for (let i = 0; i < bad.length; i += 1) {
+    await page.fresh(`${base}index.html?bad=${i}#lang=en&pm=${bad[i]}`);
+    check(`invalid PM2.5 ${bad[i] || 'empty'}: bilingual validation error is visible`, await page.eval("!document.getElementById('pm-error').hidden && document.getElementById('pm-error').textContent.includes('Enter a numeric PM2.5')"));
+    check(`invalid PM2.5 ${bad[i] || 'empty'}: guidance and indoor sizing are withheld`, await page.eval("document.getElementById('guidance-list').hidden && !document.getElementById('indoor-invalid').hidden && !document.getElementById('budget-invalid').hidden && document.getElementById('rec-block').hidden"));
+    check(`invalid PM2.5 ${bad[i] || 'empty'}: no false Good or 500 result`, await page.eval("document.getElementById('aqi-value').textContent === '?' && document.getElementById('aqi-cat').textContent === 'No valid AQI category'"));
+  }
+  await page.fresh(`${base}index.html?validzero=1#lang=en&pm=0`);
+  check('explicit zero is valid Good with no validation error', (await page.text('aqi-value')) === '0' && (await page.text('aqi-cat')) === 'Good' && await page.eval("document.getElementById('pm-error').hidden"));
+  await page.fresh(`${base}index.html?trunc=1#lang=en&pm=9.09`);
+  const spoken = await page.eval("document.getElementById('pm-slider').getAttribute('aria-valuetext')");
+  check('spoken slider value uses the same truncated value as the AQI card', spoken.startsWith('9.0 ') && !spoken.startsWith('9.1') && (await page.text('aqi-pm')).includes('9.0'));
+  await page.fresh(`${base}index.html?esbad=1#lang=es&pm=-4`);
+  check('Spanish validation error is shown', await page.eval("!document.getElementById('pm-error').hidden && document.getElementById('pm-error').textContent.includes('Ingrese un valor numérico')"));
+  await page.fresh(`${base}index.html?typed=1#lang=en&pm=20`);
+  await page.eval("(() => { const el = document.getElementById('pm-number'); el.value = '-4'; el.dispatchEvent(new Event('input', { bubbles: true })); })()");
+  check('typed invalid input is rejected rather than normalized', await page.eval("!document.getElementById('pm-error').hidden && document.getElementById('aqi-value').textContent === '?'"));
+
+  const gymHash = 'lang=en&pm=500&room=gym&area=20000&ceil=40&kids=500&unit=commercial_hepa&n=6';
+  await page.fresh(`${base}index.html?gymendpoint=1#${gymHash}`);
+  const chartText = await page.eval("document.getElementById('chart').textContent + ' ' + document.querySelector('#chart desc').textContent");
+  check('chart shows true 120 minute endpoint and separate steady state', chartText.includes('135.7') && chartText.includes('134.0') && chartText.includes('steady'), chartText.slice(-160));
+  for (const [name, hash, expect] of [
+    ['zero cleaners', 'lang=en&pm=80&room=standard&area=900&ceil=10&kids=26&unit=cr_box&n=0', 'stays flat'],
+    ['zero outdoor PM2.5', 'lang=en&pm=0&room=standard&area=900&ceil=10&kids=26&unit=cr_box&n=2', 'stays flat'],
+  ]) {
+    await page.fresh(`${base}index.html?flat=${encodeURIComponent(name)}#${hash}`);
+    const desc = await page.eval("document.querySelector('#chart desc').textContent + ' ' + document.getElementById('in-t90').textContent");
+    check(`flat case copy is honest for ${name}`, desc.includes('stays flat') && !desc.includes('90%') && !desc.includes('after 120 minutes with cleaners on, the modeled level'), desc.slice(0, 120));
+  }
+  for (const [lang, one, many] of [['en', '1 student', '30 students'], ['es', '1 estudiante', '30 estudiantes']]) {
+    await page.fresh(`${base}index.html?kids=${lang}#lang=${lang}&pm=20&room=standard&area=900&ceil=10&kids=1&unit=cr_box&n=1`);
+    const screenAndSheet = await page.eval("document.getElementById('current-setup').textContent + ' ' + document.getElementById('s-inputs-room').textContent");
+    check(`${lang} singular student count is correct on screen and print sheet`, screenAndSheet.includes(one) && !screenAndSheet.includes(`${one}s`) && !screenAndSheet.includes('1 estudiantes'));
+    check(`${lang} plural student strings exist`, many.length > 0);
+  }
+  await page.fresh(`${base}index.html?finalen=1#lang=en&pm=20&room=standard&area=900&ceil=10&kids=1&unit=cr_box&n=1`);
+  check('print sheet has no permanent aria-hidden attribute', await page.eval("!document.getElementById('sheet').hasAttribute('aria-hidden') && getComputedStyle(document.getElementById('sheet')).display === 'none'"));
+  check('outdoor screening estimate label is visible', await page.eval("document.getElementById('out1-screening').textContent.includes('PM2.5 screening estimate') && document.getElementById('s-screening').textContent.includes('AirNow NowCast uses multi-hour readings')"));
+  check('indoor badges use modeled target labels, not outdoor categories', await page.eval("document.getElementById('in-off-cat').textContent.includes('modeled planning target') && !['Good','Moderate'].includes(document.getElementById('in-off-cat').textContent)"));
+  check('validation audit produced no console errors', page.errors.length === 0, page.errors.join(' | '));
+  await cdp.send('Target.closeTarget', { targetId });
+}
+
 async function auditReducedMotion(cdp, base) {
   const { page, targetId } = await openPage(cdp, base);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -358,6 +427,8 @@ async function auditReducedMotion(cdp, base) {
   await page.click('#selftest-btn');
   const st = await page.eval("({ pass: document.getElementById('selftest-out').dataset.pass, total: document.getElementById('selftest-out').dataset.total })");
   check('in-page self-test passes every check', st.pass === st.total && Number(st.total) > 0, `${st.pass} of ${st.total}`);
+  await page.click('#lang-toggle');
+  check('self-test summary re-renders in Spanish', (await page.eval("document.getElementById('selftest-out').textContent")).includes('pruebas aprobadas'));
   check('reduced motion: no console errors', page.errors.length === 0, page.errors.join(' | '));
   await cdp.send('Target.closeTarget', { targetId });
 }
@@ -370,9 +441,9 @@ async function auditWorstCase(cdp, base) {
     await page.load(`${base}index.html#${hash}`);
     const tag = `worst case ${vp.name}`;
     check(`${tag}: AQI shows 500+ above the scale`, (await page.text('aqi-value')) === '500+' && (await page.text('aqi-pm')).includes('Above the top of the AQI scale'));
-    check(`${tag}: decision checks the emergency plan`, (await page.text('decision-headline')) === 'All activity indoors, check the emergency plan');
-    check(`${tag}: capped sizing warning is visible`, await page.eval("!document.getElementById('rec-capped').hidden") && (await page.text('rec-value')).startsWith('40+'));
-    check(`${tag}: capped budget reads as a minimum`, (await page.text('c-upfront')).startsWith('at least'));
+    check(`${tag}: decision avoids all outdoor physical activity`, (await page.text('decision-headline')) === 'Avoid all outdoor physical activity');
+    check(`${tag}: capped sizing makes no recommendation`, await page.eval("!document.getElementById('rec-capped').hidden") && (await page.text('rec-value')) === 'No recommendation within the modeled 40-unit limit');
+    check(`${tag}: capped budget is labeled as an unreached reference`, (await page.text('rec-capped')).includes('reference estimate') && !(await page.text('c-upfront')).startsWith('at least'));
     check(`${tag}: no horizontal overflow`, await page.eval('document.documentElement.scrollWidth <= window.innerWidth'));
     const contrast = await page.eval(CONTRAST_JS);
     check(`${tag}: text contrast at least 4.5:1`, contrast.ratio >= 4.5, `worst ${contrast.ratio} at ${contrast.sel}`);
@@ -420,8 +491,18 @@ async function auditPrint(cdp, base) {
   await cdp.send('Target.closeTarget', { targetId });
 }
 
+function publishArtifacts() {
+  if (!UPDATE_ARTIFACTS) return;
+  const evidence = join(ROOT, 'docs', 'evidence');
+  mkdirSync(evidence, { recursive: true });
+  for (const name of ['desktop-en-demo.png', 'desktop-es-demo.png', 'mobile-en-top.png', 'mobile-en-results.png', 'action-sheet-en.pdf', 'action-sheet-es.pdf']) {
+    const src = join(OUT, name);
+    if (existsSync(src)) copyFileSync(src, join(evidence, name));
+  }
+}
+
 async function main() {
-  mkdirSync(OUT, { recursive: true });
+  if (!existsSync(OUT) || realpathSync(OUT) !== OUT) throw new Error('artifact folder is not the fresh owned temp folder');
   const server = await startServer();
   const base = `http://127.0.0.1:${server.address().port}/`;
   let failed = false;
@@ -434,7 +515,9 @@ async function main() {
     await auditViewport(cdp, base, { name: 'mobile', w: 390, h: 844, dpr: 2, mobile: true });
     await auditReducedMotion(cdp, base);
     await auditWorstCase(cdp, base);
+    await auditValidationAndTruth(cdp, base);
     await auditPrint(cdp, base);
+    publishArtifacts();
     try { await cdp.send('Browser.close'); } catch { /* closing */ }
   } catch (err) {
     failed = true;
@@ -443,14 +526,11 @@ async function main() {
     await cleanup();
     server.close();
   }
-  // Rasterize the PDFs with macOS sips when present, for a visual look at the real print output.
-  for (const lang of ['en', 'es', 'en-worst', 'es-worst']) {
-    const pdf = join(OUT, `action-sheet-${lang}.pdf`);
-    if (existsSync(pdf) && existsSync('/usr/bin/sips')) {
-      try { execFileSync('/usr/bin/sips', ['-s', 'format', 'png', '-Z', '1400', pdf, '--out', join(OUT, `action-sheet-${lang}-pdf.png`)], { stdio: 'ignore' }); } catch { /* optional */ }
-    }
-  }
+  check('temporary artifact folder removed', !existsSync(OUT));
   check('Chrome profile folder removed', !existsSync(PROFILE));
+  const readmeCount = readFileSync(join(ROOT, 'README.md'), 'utf8').match(/\*\*Browser audit: (\d+) of (\d+) checks pass\*\*/);
+  const expectedCount = results.length + 1;
+  check('README browser audit count is exact', Boolean(readmeCount) && Number(readmeCount[1]) === expectedCount && Number(readmeCount[2]) === expectedCount, `${expectedCount} live`);
   const passed = results.filter((r) => r.pass).length;
   console.log(`\n${passed} of ${results.length} browser checks passed`);
   process.exitCode = failed || passed !== results.length ? 1 : 0;

@@ -29,19 +29,32 @@ export const CATEGORY_MARKERS = Object.freeze(
   PM25_BREAKPOINTS_2024.map((b) => Object.freeze({ key: b.key, pm25: b.lo10 / 10 })),
 );
 
+function preservedInvalidInput(raw) {
+  if (raw === null || raw === undefined) return '';
+  if (typeof raw === 'string') return raw.trim();
+  if (typeof raw === 'number' && Number.isFinite(raw)) return raw;
+  if (typeof raw === 'number' || typeof raw === 'boolean') return String(raw);
+  return '';
+}
+
+function invalidPm25(raw, reason) {
+  return { value: null, valid: false, reason, raw: preservedInvalidInput(raw) };
+}
+
 /**
- * Coerce an input into a finite PM2.5 value inside 0..PM25_INPUT_MAX.
- * Returns { value, valid } where valid is false when the raw input was unusable or clamped.
+ * Validate an input as a finite PM2.5 value inside 0..PM25_INPUT_MAX.
+ * Returns { value, valid, reason, raw }. Invalid input keeps its raw display value and
+ * value stays null so a bad reading can never masquerade as 0 or 500 downstream.
  */
 export function sanitizePm25(raw) {
-  if (raw === null || raw === undefined || typeof raw === 'boolean') return { value: 0, valid: false };
-  if (typeof raw === 'string' && raw.trim() === '') return { value: 0, valid: false };
-  if (typeof raw !== 'number' && typeof raw !== 'string') return { value: 0, valid: false };
+  if (raw === null || raw === undefined) return invalidPm25(raw, 'missing');
+  if (typeof raw === 'boolean') return invalidPm25(raw, 'invalid');
+  if (typeof raw === 'string' && raw.trim() === '') return invalidPm25(raw, 'missing');
+  if (typeof raw !== 'number' && typeof raw !== 'string') return invalidPm25(raw, 'invalid');
   const n = Number(raw);
-  if (!Number.isFinite(n)) return { value: n === Infinity ? PM25_INPUT_MAX : 0, valid: false };
-  if (n < 0) return { value: 0, valid: false };
-  if (n > PM25_INPUT_MAX) return { value: PM25_INPUT_MAX, valid: false };
-  return { value: n, valid: true };
+  if (!Number.isFinite(n)) return invalidPm25(raw, 'invalid');
+  if (n < 0 || n > PM25_INPUT_MAX) return invalidPm25(raw, 'range');
+  return { value: n, valid: true, reason: null, raw: n };
 }
 
 /** Truncate to 0.1 ug/m3 as integer tenths. A tiny epsilon absorbs binary float error (e.g. 9.1 * 10). */
@@ -54,17 +67,20 @@ export function truncateToTenths(value) {
  * Above 325.4 the AQI is "beyond index": aqi is reported as 500 with beyondIndex true.
  */
 export function pm25ToAqi(raw) {
-  const { value, valid } = sanitizePm25(raw);
+  const { value, valid, reason } = sanitizePm25(raw);
+  if (!valid) {
+    return { pm25: null, aqi: null, key: null, level: -1, beyondIndex: false, inputValid: false, invalidReason: reason };
+  }
   const c10 = truncateToTenths(value);
   const pm25 = c10 / 10;
   for (const bp of PM25_BREAKPOINTS_2024) {
     if (c10 >= bp.lo10 && c10 <= bp.hi10) {
       const aqi = Math.round(((bp.iHi - bp.iLo) / (bp.hi10 - bp.lo10)) * (c10 - bp.lo10) + bp.iLo);
-      return { pm25, aqi, key: bp.key, level: bp.level, beyondIndex: false, inputValid: valid };
+      return { pm25, aqi, key: bp.key, level: bp.level, beyondIndex: false, inputValid: true, invalidReason: null };
     }
   }
   const top = PM25_BREAKPOINTS_2024[PM25_BREAKPOINTS_2024.length - 1];
-  return { pm25, aqi: 500, key: top.key, level: top.level, beyondIndex: true, inputValid: valid };
+  return { pm25, aqi: 500, key: top.key, level: top.level, beyondIndex: true, inputValid: true, invalidReason: null };
 }
 
 /** Category key for a PM2.5 value. */
@@ -79,19 +95,20 @@ export function categoryFor(raw) {
 export function outdoorDecision(raw) {
   const aqi = pm25ToAqi(raw);
   const k = aqi.key;
+  const valid = aqi.inputValid;
   return {
     ...aqi,
-    headlineKey: `decision.${k}.headline`,
-    generalKey: `decision.${k}.general`,
-    sensitiveKey: `decision.${k}.sensitive`,
-    athleticsKey: `decision.${k}.athletics`,
-    categoryKey: `category.${k}`,
-    /** true when recess for all students should move indoors */
-    recessIndoors: aqi.level >= 3,
-    /** true when sensitive students should stay indoors */
-    sensitiveIndoors: aqi.level >= 2,
+    headlineKey: valid ? `decision.${k}.headline` : null,
+    generalKey: valid ? `decision.${k}.general` : null,
+    sensitiveKey: valid ? `decision.${k}.sensitive` : null,
+    athleticsKey: valid ? `decision.${k}.athletics` : null,
+    categoryKey: valid ? `category.${k}` : null,
+    /** true when the guidance is to move activities indoors or reschedule them */
+    recessIndoors: valid && aqi.level >= 4,
+    /** true when the guidance is for all children, including sensitive students, to stay indoors */
+    sensitiveIndoors: valid && aqi.level >= 4,
     /** true when the district emergency plan should be checked */
-    emergencyCheck: aqi.level >= 5,
+    emergencyCheck: valid && aqi.level >= 5,
   };
 }
 
@@ -118,7 +135,9 @@ export function sliderToPm25(pos) {
 
 /** PM2.5 to slider position (inverse of sliderToPm25, before rounding). */
 export function pm25ToSlider(pm) {
-  const v = sanitizePm25(pm).value;
+  const parsed = sanitizePm25(pm);
+  if (!parsed.valid) return 0;
+  const v = parsed.value;
   for (let i = 0; i < SLIDER_EDGES_PM.length - 1; i += 1) {
     const lo = SLIDER_EDGES_PM[i];
     const hi = SLIDER_EDGES_PM[i + 1];

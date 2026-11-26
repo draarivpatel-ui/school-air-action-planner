@@ -59,7 +59,7 @@ export function decodeHash(hash) {
     const v = params.get(SHORT[f]);
     if (v !== null) {
       hasState = true;
-      base[f] = f === 'roomType' || f === 'cleanerType' ? v : Number(v);
+      base[f] = f === 'roomType' || f === 'cleanerType' || f === 'outdoorPm25' ? v : Number(v);
     }
   }
   return { lang, state: sanitizeInputs(base), hasState };

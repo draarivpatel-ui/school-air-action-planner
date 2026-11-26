@@ -21,7 +21,7 @@ export function runSelfTest() {
     ['AQI 125.5 is Very Unhealthy 201', () => pm25ToAqi(125.5).aqi === 201],
     ['AQI 225.5 is Hazardous 301', () => pm25ToAqi(225.5).aqi === 301],
     ['AQI above 325.4 is beyond index', () => pm25ToAqi(400).beyondIndex === true],
-    ['NaN input never leaks', () => pm25ToAqi(NaN).aqi === 0 && pm25ToAqi(NaN).inputValid === false],
+    ['NaN input never becomes a category', () => pm25ToAqi(NaN).aqi === null && pm25ToAqi(NaN).inputValid === false],
     ['Steady state with no removal equals P times outdoor share', () => near(steadyStateIndoor(100, 1, 0), 80 / 1.2, 0.01)],
     ['Wildfire demo baseline indoor PM2.5', () => near(wildfire.baseline.indoorPm25, 69.93)],
     ['Wildfire demo with two boxes', () => near(wildfire.withCleaners.indoorPm25, 13.03)],

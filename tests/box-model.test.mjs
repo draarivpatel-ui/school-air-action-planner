@@ -117,10 +117,17 @@ test('cleaner count is an integer from 0 to 6', () => {
   assert.equal(sanitizeInputs({ cleanerCount: NaN }).cleanerCount, 0);
 });
 
-test('outdoor PM2.5 clamps to 0 to 500 in the plan', () => {
-  assert.equal(sanitizeInputs({ outdoorPm25: -10 }).outdoorPm25, 0);
-  assert.equal(sanitizeInputs({ outdoorPm25: 9999 }).outdoorPm25, 500);
-  assert.equal(sanitizeInputs({ outdoorPm25: 'NaN' }).outdoorPm25, 0);
+test('outdoor PM2.5 keeps invalid input visible instead of normalizing it', () => {
+  assert.equal(sanitizeInputs({ outdoorPm25: -10 }).outdoorPm25, -10);
+  assert.equal(sanitizeInputs({ outdoorPm25: 9999 }).outdoorPm25, 9999);
+  assert.equal(sanitizeInputs({ outdoorPm25: 'NaN' }).outdoorPm25, 'NaN');
+  for (const raw of [-10, 9999, 'NaN', '', Infinity]) {
+    const p = planClassroom({ outdoorPm25: raw });
+    assert.equal(p.inputValid, false);
+    assert.equal(p.baseline, null);
+    assert.equal(p.recommended.count, null);
+    assert.equal(p.budget, null);
+  }
 });
 
 test('missing room numbers take the chosen room type defaults', () => {
@@ -200,6 +207,14 @@ test('recommendation is the smallest count that meets both targets', () => {
 test('wildfire demo recommends 4 Corsi-Rosenthal boxes', () => {
   const r = recommendUnits({ outdoorPm25: 148.6, roomType: 'portable', areaSqFt: 768, ceilingFt: 8, cleanerType: 'cr_box' });
   assert.deepEqual(r, { count: 4, capped: false });
+});
+
+test('unrounded 9.0683 ug/m3 fails the 9.0 target and 3 boxes are recommended', () => {
+  const input = { outdoorPm25: 103.4, roomType: 'portable', areaSqFt: 768, ceilingFt: 8, cleanerType: 'cr_box' };
+  const two = planClassroom({ ...input, cleanerCount: 2 });
+  close(two.withCleaners.indoorPm25, 9.0683, 0.0001);
+  assert.equal(meetsTargets(two.withCleaners), false);
+  assert.equal(recommendUnits(input).count, 3);
 });
 
 test('clean day still sizes for 5 clean air changes per hour', () => {
@@ -302,4 +317,11 @@ test('curve has 25 points every 5 minutes for two hours', () => {
   const p = planClassroom({ outdoorPm25: 60, cleanerCount: 2 });
   assert.equal(p.curve.length, 25);
   assert.equal(p.curve[1].minute, 5);
+});
+
+test('gym chart endpoint is the true 120 minute value, distinct from steady state', () => {
+  const p = planClassroom({ outdoorPm25: 500, roomType: 'gym', areaSqFt: 20000, ceilingFt: 40, students: 500, cleanerType: 'commercial_hepa', cleanerCount: 6 });
+  close(p.withCleaners.indoorPm25, 134.00335, 0.0001);
+  close(p.endpointPm25, 135.65414, 0.0001);
+  close(p.curve[p.curve.length - 1].pm25, p.endpointPm25, 1e-12);
 });

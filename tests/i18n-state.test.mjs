@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { STRINGS, LANGS, t, placeholders, normalizeLang, formatNumber, formatMoney, formatDate } from '../js/i18n.mjs';
+import { STRINGS, LANGS, t, placeholders, normalizeLang, formatNumber, formatMoney, formatDate, formatStudentCount } from '../js/i18n.mjs';
 import { CATEGORY_KEYS } from '../js/epa-aqi.mjs';
 import { ROOM_TYPES, CLEANER_TYPES, planClassroom } from '../js/box-model.mjs';
 import { PRESETS, PRESET_IDS, presetFor, encodeHash, decodeHash, DEMO_PRESET, START_PRESET } from '../js/state.mjs';
@@ -151,15 +151,24 @@ test('hash round trip keeps every field and the language', () => {
   }
 });
 
-test('hostile hash values are sanitized', () => {
+test('hostile hash values are sanitized without making invalid PM2.5 valid', () => {
   const d = decodeHash('#lang=<script>&pm=1e99&room=<img>&area=-5&ceil=NaN&kids=Infinity&unit=__proto__&n=999');
   assert.equal(d.lang, null);
-  assert.equal(d.state.outdoorPm25, 500);
+  assert.equal(d.state.outdoorPm25, '1e99');
   assert.equal(d.state.roomType, 'standard');
   assert.equal(d.state.areaSqFt, 100);
   assert.equal(d.state.students, 500);
   assert.equal(d.state.cleanerType, 'cr_box');
   assert.equal(d.state.cleanerCount, 6);
+});
+
+test('explicit invalid hash PM2.5 values stay invalid', () => {
+  for (const raw of ['-4', '', 'NaN', 'Infinity', '501']) {
+    const d = decodeHash(`#lang=en&pm=${raw}`);
+    assert.equal(d.hasState, true);
+    assert.equal(planClassroom(d.state).inputValid, false);
+  }
+  assert.equal(planClassroom(decodeHash('#lang=en&pm=0').state).inputValid, true);
 });
 
 test('empty or junk hash gives the starting state and no language', () => {
@@ -180,6 +189,35 @@ test('a language-only hash carries no state', () => {
 test('very long hashes are cut before parsing', () => {
   const d = decodeHash(`#lang=es&${'x='.repeat(5000)}`);
   assert.equal(d.lang, 'es');
+});
+
+
+test('student counts use singular and plural correctly in English and Spanish', () => {
+  assert.equal(formatStudentCount('en', 1), '1 student');
+  assert.equal(formatStudentCount('en', 30), '30 students');
+  assert.equal(formatStudentCount('es', 1), '1 estudiante');
+  assert.equal(formatStudentCount('es', 30), '30 estudiantes');
+});
+
+test('activity guidance follows EPA school flag program limits in both languages', () => {
+  for (const L of LANGS) {
+    const d = STRINGS[L];
+    assert.ok(/optional local precaution|precaución local opcional/.test(d['decision.moderate.athletics']));
+    assert.ok(/not automatically required|No se exige automáticamente/.test(d['decision.usg.sensitive']));
+    assert.ok(/Consider moving|Considere mover/.test(d['decision.unhealthy.athletics']));
+    assert.ok(/cooled and ventilated|frescos y ventilados/.test(d['decision.very_unhealthy.general']));
+    assert.ok(/district decisions, not EPA mandates|corresponde al distrito, no es un mandato de la EPA/.test(d['decision.hazardous.athletics']));
+    assert.ok(/all children|todos los niños/.test(d['decision.hazardous.general']));
+  }
+});
+
+test('indoor target labels never reuse outdoor AQI category names', () => {
+  for (const L of LANGS) {
+    for (const k of ['out2.targetMet', 'out2.targetAbove', 'out2.targetMiss', 'out2.targetLine', 'out3.target']) {
+      assert.ok(/modeled|modelad/i.test(STRINGS[L][k]), `${L} ${k}`);
+      assert.ok(!/^(Good|Moderate|Buena|Moderada),? 9\.0$/.test(STRINGS[L][k]));
+    }
+  }
 });
 
 test('in-page self-test passes every check', () => {

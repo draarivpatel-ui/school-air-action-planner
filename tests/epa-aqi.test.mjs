@@ -134,28 +134,32 @@ test('interior AQI values follow the linear EPA formula with rounding', () => {
 });
 
 const badInputs = [
-  ['NaN', NaN, 0], ['undefined', undefined, 0], ['null', null, 0], ['empty string', '', 0], ['blank string', '   ', 0],
-  ['true', true, 0], ['object', {}, 0], ['array', [5], 0], ['negative', -3, 0], ['-Infinity', -Infinity, 0],
-  ['text', 'smoke', 0],
+  ['NaN', NaN], ['undefined', undefined], ['null', null], ['empty string', ''], ['blank string', '   '],
+  ['true', true], ['object', {}], ['array', [5]], ['negative', -3], ['-Infinity', -Infinity],
+  ['text', 'smoke'], ['+Infinity', Infinity], ['above the input ceiling', 500.1], ['huge', 1e12],
 ];
-for (const [name, raw, expect] of badInputs) {
-  test(`invalid input ${name} becomes ${expect} and is flagged`, () => {
+for (const [name, raw] of badInputs) {
+  test(`invalid input ${name} is rejected, never normalized to a category`, () => {
+    const s = sanitizePm25(raw);
+    assert.equal(s.valid, false);
+    assert.equal(s.value, null);
     const r = pm25ToAqi(raw);
-    assert.equal(r.pm25, expect);
+    assert.equal(r.pm25, null);
+    assert.equal(r.aqi, null);
+    assert.equal(r.key, null);
     assert.equal(r.inputValid, false);
-    assert.ok(Number.isFinite(r.aqi));
   });
 }
 
-test('+Infinity clamps to the input ceiling and is flagged', () => {
-  const r = sanitizePm25(Infinity);
-  assert.equal(r.value, PM25_INPUT_MAX);
-  assert.equal(r.valid, false);
-});
-
-test('huge values clamp to the input ceiling', () => {
-  assert.equal(sanitizePm25(1e12).value, PM25_INPUT_MAX);
-  assert.equal(pm25ToAqi(1e12).beyondIndex, true);
+test('invalid decision output carries no guidance keys or indoor flags', () => {
+  for (const raw of [-4, '', NaN, Infinity, 501]) {
+    const d = outdoorDecision(raw);
+    assert.equal(d.inputValid, false);
+    assert.equal(d.headlineKey, null);
+    assert.equal(d.recessIndoors, false);
+    assert.equal(d.sensitiveIndoors, false);
+    assert.equal(d.emergencyCheck, false);
+  }
 });
 
 test('numeric strings are accepted', () => {
@@ -176,8 +180,8 @@ test('category keys and markers line up with the table', () => {
 });
 
 const flags = [
-  [5, false, false, false], [20, false, false, false], [40, false, true, false],
-  [80, true, true, false], [150, true, true, false], [250, true, true, true],
+  [5, false, false, false], [20, false, false, false], [40, false, false, false],
+  [80, false, false, false], [150, true, true, false], [250, true, true, true], [500, true, true, true],
 ];
 for (const [pm, recess, sens, emerg] of flags) {
   test(`decision flags at ${pm} ug/m3`, () => {
