@@ -1,0 +1,128 @@
+/**
+ * EPA PM2.5 AQI (2024 revision) and school outdoor-activity decision.
+ *
+ * Breakpoints: US EPA revised PM2.5 AQI table, effective May 6, 2024.
+ * Concentrations are truncated to 0.1 ug/m3 before lookup, as the AQI method requires.
+ * This module takes one PM2.5 value. It does not compute NowCast and reads no live feed.
+ *
+ * The activity wording below is a planning summary keyed to the AQI category. It is a
+ * screening aid, not medical advice, and must be checked against district policy.
+ */
+
+/** Concentrations are stored in integer tenths so boundary tests never depend on float error. */
+export const PM25_BREAKPOINTS_2024 = Object.freeze([
+  Object.freeze({ key: 'good', lo10: 0, hi10: 90, iLo: 0, iHi: 50, level: 0 }),
+  Object.freeze({ key: 'moderate', lo10: 91, hi10: 354, iLo: 51, iHi: 100, level: 1 }),
+  Object.freeze({ key: 'usg', lo10: 355, hi10: 554, iLo: 101, iHi: 150, level: 2 }),
+  Object.freeze({ key: 'unhealthy', lo10: 555, hi10: 1254, iLo: 151, iHi: 200, level: 3 }),
+  Object.freeze({ key: 'very_unhealthy', lo10: 1255, hi10: 2254, iLo: 201, iHi: 300, level: 4 }),
+  Object.freeze({ key: 'hazardous', lo10: 2255, hi10: 3254, iLo: 301, iHi: 500, level: 5 }),
+]);
+
+export const CATEGORY_KEYS = Object.freeze(PM25_BREAKPOINTS_2024.map((b) => b.key));
+
+/** Highest PM2.5 the planner accepts (the slider ceiling). */
+export const PM25_INPUT_MAX = 500;
+
+/** Lower edge of each category in ug/m3, for slider markers. */
+export const CATEGORY_MARKERS = Object.freeze(
+  PM25_BREAKPOINTS_2024.map((b) => Object.freeze({ key: b.key, pm25: b.lo10 / 10 })),
+);
+
+/**
+ * Coerce an input into a finite PM2.5 value inside 0..PM25_INPUT_MAX.
+ * Returns { value, valid } where valid is false when the raw input was unusable or clamped.
+ */
+export function sanitizePm25(raw) {
+  if (raw === null || raw === undefined || typeof raw === 'boolean') return { value: 0, valid: false };
+  if (typeof raw === 'string' && raw.trim() === '') return { value: 0, valid: false };
+  if (typeof raw !== 'number' && typeof raw !== 'string') return { value: 0, valid: false };
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return { value: n === Infinity ? PM25_INPUT_MAX : 0, valid: false };
+  if (n < 0) return { value: 0, valid: false };
+  if (n > PM25_INPUT_MAX) return { value: PM25_INPUT_MAX, valid: false };
+  return { value: n, valid: true };
+}
+
+/** Truncate to 0.1 ug/m3 as integer tenths. A tiny epsilon absorbs binary float error (e.g. 9.1 * 10). */
+export function truncateToTenths(value) {
+  return Math.floor(value * 10 + 1e-7);
+}
+
+/**
+ * PM2.5 (ug/m3) to EPA 2024 AQI.
+ * Above 325.4 the AQI is "beyond index": aqi is reported as 500 with beyondIndex true.
+ */
+export function pm25ToAqi(raw) {
+  const { value, valid } = sanitizePm25(raw);
+  const c10 = truncateToTenths(value);
+  const pm25 = c10 / 10;
+  for (const bp of PM25_BREAKPOINTS_2024) {
+    if (c10 >= bp.lo10 && c10 <= bp.hi10) {
+      const aqi = Math.round(((bp.iHi - bp.iLo) / (bp.hi10 - bp.lo10)) * (c10 - bp.lo10) + bp.iLo);
+      return { pm25, aqi, key: bp.key, level: bp.level, beyondIndex: false, inputValid: valid };
+    }
+  }
+  const top = PM25_BREAKPOINTS_2024[PM25_BREAKPOINTS_2024.length - 1];
+  return { pm25, aqi: 500, key: top.key, level: top.level, beyondIndex: true, inputValid: valid };
+}
+
+/** Category key for a PM2.5 value. */
+export function categoryFor(raw) {
+  return pm25ToAqi(raw).key;
+}
+
+/**
+ * Outdoor activity decision for a school day. Returns i18n keys, never prose, so the
+ * UI and print sheet stay in the chosen language.
+ */
+export function outdoorDecision(raw) {
+  const aqi = pm25ToAqi(raw);
+  const k = aqi.key;
+  return {
+    ...aqi,
+    headlineKey: `decision.${k}.headline`,
+    generalKey: `decision.${k}.general`,
+    sensitiveKey: `decision.${k}.sensitive`,
+    athleticsKey: `decision.${k}.athletics`,
+    categoryKey: `category.${k}`,
+    /** true when recess for all students should move indoors */
+    recessIndoors: aqi.level >= 3,
+    /** true when sensitive students should stay indoors */
+    sensitiveIndoors: aqi.level >= 2,
+    /** true when the district emergency plan should be checked */
+    emergencyCheck: aqi.level >= 5,
+  };
+}
+
+/**
+ * Category-weighted slider scale. Each AQI category gets an equal share of the track so
+ * Good and Moderate are not squeezed into the first few pixels of a 0 to 500 range.
+ * Position runs 0..SLIDER_MAX; edges are the top of each category plus the input max.
+ */
+export const SLIDER_EDGES_PM = Object.freeze([0, 9.0, 35.4, 55.4, 125.4, 225.4, 325.4, PM25_INPUT_MAX]);
+export const SLIDER_SEGMENT = 100;
+export const SLIDER_MAX = SLIDER_SEGMENT * (SLIDER_EDGES_PM.length - 1);
+
+/** Slider position to PM2.5, rounded to 0.1. */
+export function sliderToPm25(pos) {
+  const p = Number(pos);
+  if (!Number.isFinite(p) || p <= 0) return 0;
+  if (p >= SLIDER_MAX) return PM25_INPUT_MAX;
+  const seg = Math.floor(p / SLIDER_SEGMENT);
+  const frac = (p - seg * SLIDER_SEGMENT) / SLIDER_SEGMENT;
+  const lo = SLIDER_EDGES_PM[seg];
+  const hi = SLIDER_EDGES_PM[seg + 1];
+  return Math.round((lo + frac * (hi - lo)) * 10) / 10;
+}
+
+/** PM2.5 to slider position (inverse of sliderToPm25, before rounding). */
+export function pm25ToSlider(pm) {
+  const v = sanitizePm25(pm).value;
+  for (let i = 0; i < SLIDER_EDGES_PM.length - 1; i += 1) {
+    const lo = SLIDER_EDGES_PM[i];
+    const hi = SLIDER_EDGES_PM[i + 1];
+    if (v <= hi) return i * SLIDER_SEGMENT + ((v - lo) / (hi - lo)) * SLIDER_SEGMENT;
+  }
+  return SLIDER_MAX;
+}

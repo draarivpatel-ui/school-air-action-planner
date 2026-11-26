@@ -1,0 +1,10 @@
+.DS_Store
+node_modules/
+# The browser audit regenerates every file in docs/evidence; only a curated set is tracked.
+docs/evidence/*
+!docs/evidence/desktop-en-demo.png
+!docs/evidence/desktop-es-demo.png
+!docs/evidence/mobile-en-top.png
+!docs/evidence/mobile-en-results.png
+!docs/evidence/action-sheet-en.pdf
+!docs/evidence/action-sheet-es.pdf

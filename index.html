@@ -1,0 +1,224 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'none'; connect-src 'none'; media-src 'none'; manifest-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Turn an outdoor PM2.5 reading into a school recess decision, a modeled classroom air cleaning plan and a budget. Offline, no login.">
+<title>School Air Action Planner</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="styles.css">
+<script type="module" src="js/app.mjs"></script>
+</head>
+<body>
+<a class="skip" href="#results" data-i18n="outputs.heading">Results</a>
+
+<div class="app" id="app">
+  <header class="masthead">
+    <h1 data-i18n="app.title">School Air Action Planner</h1>
+    <button type="button" class="lang" id="lang-toggle" lang="es" data-i18n="lang.switch" data-i18n-aria="lang.switchLabel" aria-label="Cambiar a español">Español</button>
+  </header>
+
+  <section class="actionbar" aria-labelledby="presets-label">
+    <button type="button" class="demo" id="demo-btn" data-i18n="demo.button">Run wildfire classroom demo</button>
+    <fieldset class="presets">
+      <legend id="presets-label" class="visually-hidden" data-i18n="presets.label">Scenarios</legend>
+      <label class="seg"><input type="radio" name="preset" value="wildfire"><span data-i18n="preset.wildfire">Wildfire smoke spike</span></label>
+      <label class="seg"><input type="radio" name="preset" value="haze"><span data-i18n="preset.haze">Hazy afternoon</span></label>
+      <label class="seg"><input type="radio" name="preset" value="clear" checked><span data-i18n="preset.clear">Normal clear day</span></label>
+      <label class="seg"><input type="radio" name="preset" value="custom"><span data-i18n="preset.custom">Custom</span></label>
+    </fieldset>
+    <button type="button" class="print" id="print-btn" data-i18n="print.button">Print action sheet</button>
+  </section>
+
+  <main class="layout">
+    <section class="inputs" aria-labelledby="inputs-heading">
+      <h2 id="inputs-heading" class="visually-hidden" data-i18n="inputs.heading">Inputs</h2>
+
+      <div class="card control" id="control-pm">
+        <h3 class="control-title"><span class="num" aria-hidden="true">1</span><span data-i18n="in.pm.title">Outdoor PM2.5</span></h3>
+        <div class="pm-readout">
+          <label class="visually-hidden" for="pm-number" data-i18n="in.pm.number">Outdoor PM2.5 value</label>
+          <input id="pm-number" class="pm-number" type="number" inputmode="decimal" min="0" max="500" step="0.1" value="6.2">
+          <span class="unit" data-i18n="unit.pm">µg/m³</span>
+          <span class="pm-cat" id="pm-cat"></span>
+        </div>
+        <label class="visually-hidden" for="pm-slider" data-i18n="in.pm.slider">Outdoor PM2.5, micrograms per cubic meter</label>
+        <input id="pm-slider" class="pm-slider" type="range" min="0" max="700" step="1" value="0">
+        <div class="scale" aria-hidden="true">
+          <div class="bands">
+            <span class="band b-good"></span><span class="band b-moderate"></span><span class="band b-usg"></span><span class="band b-unhealthy"></span><span class="band b-very_unhealthy"></span><span class="band b-hazardous"></span><span class="band b-beyond"></span>
+          </div>
+          <div class="ticks">
+            <span>0</span><span>9.0</span><span>35.4</span><span>55.4</span><span>125.4</span><span>225.4</span><span>325.4</span><span>500</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card control" id="control-room">
+        <h3 class="control-title"><span class="num" aria-hidden="true">2</span><span data-i18n="in.room.title">Classroom</span></h3>
+        <fieldset class="seg-group stack">
+          <legend class="visually-hidden" data-i18n="in.room.type">Room type</legend>
+          <label class="seg"><input type="radio" name="room" value="portable"><span data-i18n="room.portable">Portable classroom</span></label>
+          <label class="seg"><input type="radio" name="room" value="standard" checked><span data-i18n="room.standard">Standard classroom</span></label>
+          <label class="seg"><input type="radio" name="room" value="gym"><span data-i18n="room.gym">Gym or cafeteria</span></label>
+        </fieldset>
+        <div class="fields">
+          <label class="field"><span class="field-label" data-i18n="in.area">Floor area</span>
+            <span class="field-box"><input id="area" type="number" inputmode="numeric" min="100" max="20000" step="10" value="900"><span class="unit" data-i18n="unit.sqft">sq ft</span></span></label>
+          <label class="field"><span class="field-label" data-i18n="in.ceiling">Ceiling height</span>
+            <span class="field-box"><input id="ceiling" type="number" inputmode="decimal" min="7" max="40" step="0.5" value="10"><span class="unit" data-i18n="unit.ft">ft</span></span></label>
+          <label class="field"><span class="field-label" data-i18n="in.students">Students</span>
+            <span class="field-box"><input id="students" type="number" inputmode="numeric" min="1" max="500" step="1" value="24"></span></label>
+        </div>
+      </div>
+
+      <div class="card control" id="control-cleaners">
+        <h3 class="control-title"><span class="num" aria-hidden="true">3</span><span data-i18n="in.cleaners.title">Air cleaners</span></h3>
+        <fieldset class="seg-group stack">
+          <legend class="visually-hidden" data-i18n="in.cleaners.type">Cleaner type</legend>
+          <label class="seg seg-2"><input type="radio" name="cleaner" value="cr_box" checked><span><span class="seg-text"><span data-i18n="cleaner.cr_box">Corsi-Rosenthal box (DIY)</span><small class="cadr" data-cadr="380"></small></span></span></label>
+          <label class="seg seg-2"><input type="radio" name="cleaner" value="mid_hepa"><span><span class="seg-text"><span data-i18n="cleaner.mid_hepa">Mid-size HEPA</span><small class="cadr" data-cadr="250"></small></span></span></label>
+          <label class="seg seg-2"><input type="radio" name="cleaner" value="commercial_hepa"><span><span class="seg-text"><span data-i18n="cleaner.commercial_hepa">Commercial HEPA</span><small class="cadr" data-cadr="650"></small></span></span></label>
+        </fieldset>
+        <div class="stepper">
+          <label class="field-label" for="count" data-i18n="in.count">Units in the room</label>
+          <div class="stepper-row">
+            <button type="button" class="step" id="count-dec" data-i18n-aria="in.count.dec" aria-label="Remove one unit" aria-controls="count">&#8722;</button>
+            <input id="count" type="number" inputmode="numeric" min="0" max="6" step="1" value="0">
+            <button type="button" class="step" id="count-inc" data-i18n-aria="in.count.inc" aria-label="Add one unit" aria-controls="count">+</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="results" id="results" aria-labelledby="results-heading">
+      <h2 id="results-heading" class="visually-hidden" data-i18n="outputs.heading">Results</h2>
+
+      <article class="card out out-decision" id="out-decision" aria-labelledby="out1-title">
+        <h3 id="out1-title" class="out-title" tabindex="-1" data-i18n="out1.title">Outdoor activity decision</h3>
+        <div class="decision">
+          <div class="aqi-block" id="aqi-block">
+            <div class="aqi-label" data-i18n="out1.aqi">AQI</div>
+            <div class="aqi-value" id="aqi-value">0</div>
+            <div class="meter" id="aqi-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="aqi-cat" id="aqi-cat"></div>
+            <div class="aqi-pm" id="aqi-pm"></div>
+          </div>
+          <div class="decision-body">
+            <p class="headline" id="decision-headline"></p>
+            <dl class="guidance">
+              <div><dt data-i18n="out1.general">All students</dt><dd id="g-general"></dd></div>
+              <div><dt data-i18n="out1.sensitive">Students with asthma or other sensitivities</dt><dd id="g-sensitive"></dd></div>
+              <div><dt data-i18n="out1.athletics">Athletics and PE</dt><dd id="g-athletics"></dd></div>
+            </dl>
+            <p class="source" data-i18n="out1.basis">Category from the EPA 2024 PM2.5 AQI breakpoints.</p>
+          </div>
+        </div>
+      </article>
+
+      <article class="card out out-indoor" aria-labelledby="out2-title">
+        <h3 id="out2-title" class="out-title" data-i18n="out2.title">Modeled indoor air</h3>
+        <div class="compare">
+          <div class="compare-cell">
+            <div class="compare-label" data-i18n="out2.off">Cleaners off</div>
+            <div class="compare-value"><span id="in-off">0</span> <span class="unit" data-i18n="unit.pm">µg/m³</span></div>
+            <div class="compare-cat" id="in-off-cat"></div>
+          </div>
+          <div class="compare-arrow" aria-hidden="true">&#8594;</div>
+          <div class="compare-cell on">
+            <div class="compare-label" data-i18n="out2.on">Cleaners on</div>
+            <div class="compare-value"><span id="in-on">0</span> <span class="unit" data-i18n="unit.pm">µg/m³</span></div>
+            <div class="compare-cat" id="in-on-cat"></div>
+          </div>
+        </div>
+        <p class="delta" id="in-delta"></p>
+        <p class="ach"><span data-i18n="out2.cleanAch">Clean air changes per hour</span> <strong id="ach-base">0</strong> &#8594; <strong id="ach-on">0</strong> <span id="ach-gain"></span></p>
+        <figure class="chart" id="chart-fig">
+          <figcaption class="visually-hidden" id="chart-cap"></figcaption>
+          <div id="chart"></div>
+        </figure>
+        <p class="t90" id="in-t90"></p>
+      </article>
+
+      <article class="card out out-budget" aria-labelledby="out3-title">
+        <h3 id="out3-title" class="out-title" data-i18n="out3.title">Sizing and budget</h3>
+        <div class="rec">
+          <div class="rec-label" data-i18n="out3.recommend">Recommended</div>
+          <div class="rec-value" id="rec-value"></div>
+          <p class="rec-capped" id="rec-capped" hidden></p>
+        </div>
+        <p class="target" data-i18n="out3.target">Target: at least 5 clean air changes per hour and indoor PM2.5 at or below 9.0 µg/m³.</p>
+        <table class="costs">
+          <tbody>
+            <tr><th scope="row" data-i18n="out3.upfront">Upfront</th><td id="c-upfront"></td></tr>
+            <tr><th scope="row" data-i18n="out3.annual">Filters per year</th><td id="c-annual"></td></tr>
+            <tr><th scope="row" data-i18n="out3.firstYear">First year</th><td id="c-first"></td></tr>
+            <tr class="per"><th scope="row" data-i18n="out3.perStudent">Per student, first year</th><td id="c-per"></td></tr>
+          </tbody>
+        </table>
+        <p class="current" id="current-setup"></p>
+        <p class="source" data-i18n="out3.costBasis">Prices are planning ranges, not quotes.</p>
+      </article>
+
+      <aside class="card honesty" aria-labelledby="honesty-title">
+        <h3 id="honesty-title" class="out-title" data-i18n="honesty.heading">Read before acting</h3>
+        <ul>
+          <li data-i18n="honesty.model">Modeled projection, not a live sensor feed.</li>
+          <li data-i18n="honesty.medical">Screening aid only; not medical advice.</li>
+          <li data-i18n="honesty.verify">Verify emergency decisions against district policy and local public-health guidance.</li>
+          <li data-i18n="honesty.sample">Sample data are fixed demonstration data unless you enter new values.</li>
+        </ul>
+      </aside>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <details class="assume">
+      <summary data-i18n="assume.title">Model assumptions</summary>
+      <ul>
+        <li data-i18n="assume.box"></li>
+        <li data-i18n="assume.rooms"></li>
+        <li data-i18n="assume.cleaners"></li>
+        <li data-i18n="assume.costs"></li>
+      </ul>
+    </details>
+    <div class="selftest">
+      <button type="button" class="quiet" id="selftest-btn" data-i18n="selftest.button">Run self-test</button>
+      <output id="selftest-out" aria-live="polite"></output>
+    </div>
+  </footer>
+
+  <p class="visually-hidden" id="status" role="status" aria-live="polite"></p>
+</div>
+
+<section class="sheet" id="sheet" aria-hidden="true">
+  <h1 class="sheet-title" id="s-title"></h1>
+  <dl class="sheet-meta">
+    <div><dt id="s-date-l"></dt><dd id="s-date"></dd></div>
+    <div><dt id="s-scen-l"></dt><dd id="s-scen"></dd></div>
+  </dl>
+  <h2 class="sheet-h" id="s-inputs-l"></h2>
+  <p id="s-inputs-pm"></p>
+  <p id="s-inputs-room"></p>
+  <p id="s-inputs-cleaners"></p>
+  <h2 class="sheet-h" id="s-outdoor-l"></h2>
+  <p class="sheet-decision"><strong id="s-cat"></strong> <span id="s-headline"></span></p>
+  <dl class="sheet-guidance">
+    <div><dt id="s-g1-l"></dt><dd id="s-g1"></dd></div>
+    <div><dt id="s-g2-l"></dt><dd id="s-g2"></dd></div>
+    <div><dt id="s-g3-l"></dt><dd id="s-g3"></dd></div>
+  </dl>
+  <h2 class="sheet-h" id="s-indoor-l"></h2>
+  <p id="s-indoor"></p>
+  <div class="sheet-chart" id="s-chart"></div>
+  <h2 class="sheet-h" id="s-budget-l"></h2>
+  <p id="s-budget"></p>
+  <p id="s-target"></p>
+  <h2 class="sheet-h" id="s-disc-l"></h2>
+  <ul class="sheet-disc" id="s-disc"></ul>
+  <p class="sheet-sign"><span id="s-reviewed-l"></span> <span class="sign-line"></span></p>
+</section>
+</body>
+</html>
