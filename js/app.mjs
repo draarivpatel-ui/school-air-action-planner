@@ -6,7 +6,7 @@ import { outdoorDecision, pm25ToAqi, sliderToPm25, pm25ToSlider, CATEGORY_KEYS, 
 import { planClassroom, sanitizeInputs, ROOM_TYPES, CLEANER_TYPES, TARGET_INDOOR_PM25, LIMITS, meetsTargets } from './box-model.mjs';
 import { t, normalizeLang, formatNumber, formatMoney, formatDate, formatStudentCount } from './i18n.mjs';
 import { PRESETS, DEMO_PRESET, START_PRESET, presetFor, encodeHash, decodeHash } from './state.mjs';
-import { runSelfTest } from './self-test.mjs';
+import { runSelfTest } from './self-check.mjs';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const STORE_LANG = 'saap.lang';
@@ -373,7 +373,7 @@ function niceMax(v) {
 
 function buildChart(plan, L) {
   const W = 520; const H = 250;
-  const m = { l: 40, r: 126, t: 14, b: 36 };
+  const m = { l: 40, r: 170, t: 14, b: 48 };
   const pw = W - m.l - m.r; const ph = H - m.t - m.b;
   const yMax = niceMax(plan.baseline.indoorPm25);
   const x = (min) => m.l + (min / 120) * pw;
@@ -390,7 +390,7 @@ function buildChart(plan, L) {
   for (const min of [0, 30, 60, 90, 120]) {
     svg.appendChild(svgEl('text', { class: 'tx-axis', x: x(min), y: H - m.b + 18, 'text-anchor': 'middle' }, String(min)));
   }
-  svg.appendChild(svgEl('text', { class: 'tx-axis', x: m.l + pw, y: H - 2, 'text-anchor': 'end' }, t(L, 'out2.axisMinutes')));
+  svg.appendChild(svgEl('text', { class: 'tx-axis', x: m.l + pw, y: H - 8, 'text-anchor': 'end' }, t(L, 'out2.axisMinutes')));
 
   const gy = y(TARGET_INDOOR_PM25);
   svg.appendChild(svgEl('line', { class: 'ln-good', x1: m.l, x2: m.l + pw, y1: gy, y2: gy }));
@@ -414,19 +414,19 @@ function buildChart(plan, L) {
   blocks.sort((p, q) => p.want - q.want);
   let floor = 0;
   for (const bk of blocks) { bk.top = Math.max(bk.want - bk.h / 2, floor + 2); floor = bk.top + bk.h; }
-  const overflow = floor - (H - 4);
+  const overflow = floor - (m.t + ph - 2);
   if (overflow > 0) for (const bk of blocks) bk.top -= overflow;
-  const lx = m.l + pw + 12;
+  const lx = W - 12;
   for (const bk of blocks) {
     if (bk.kind === 'good') {
-      svg.appendChild(svgEl('text', { class: 'tx-good', x: lx, y: bk.top + 14 }, t(L, 'out2.targetLine')));
+      svg.appendChild(svgEl('text', { class: 'tx-good', x: lx, y: bk.top + 14, 'text-anchor': 'end' }, t(L, 'out2.targetLine')));
       continue;
     }
     const v = bk.kind === 'off' ? plan.baseline.indoorPm25 : plan.endpointPm25;
-    svg.appendChild(svgEl('text', { class: 'tx-lbl', x: lx, y: bk.top + 14 }, t(L, bk.kind === 'off' ? 'out2.chartOff' : 'out2.chartOn')));
-    svg.appendChild(svgEl('text', { class: 'tx-axis', x: lx, y: bk.top + 31 }, `${formatNumber(L, v)} ${t(L, 'unit.pm')}`));
+    svg.appendChild(svgEl('text', { class: 'tx-lbl', x: lx, y: bk.top + 14, 'text-anchor': 'end' }, t(L, bk.kind === 'off' ? 'out2.chartOff' : 'out2.chartOn')));
+    svg.appendChild(svgEl('text', { class: 'tx-axis', x: lx, y: bk.top + 31, 'text-anchor': 'end' }, `${formatNumber(L, v)} ${t(L, 'unit.pm')}`));
     if (bk.kind === 'on' && showSteady) {
-      svg.appendChild(svgEl('text', { class: 'tx-axis', x: lx, y: bk.top + 46 }, t(L, 'out2.chartSteady', { v: `${formatNumber(L, steady)} ${t(L, 'unit.pm')}` })));
+      svg.appendChild(svgEl('text', { class: 'tx-axis', x: lx, y: bk.top + 46, 'text-anchor': 'end' }, t(L, 'out2.chartSteady', { v: `${formatNumber(L, steady)} ${t(L, 'unit.pm')}` })));
     }
   }
   return svg;

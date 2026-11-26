@@ -24,6 +24,8 @@ export const CATEGORY_KEYS = Object.freeze(PM25_BREAKPOINTS_2024.map((b) => b.ke
 /** Highest PM2.5 the planner accepts (the slider ceiling). */
 export const PM25_INPUT_MAX = 500;
 
+const STRICT_DECIMAL_PM25 = /^\s*(?:\d+(?:\.\d*)?|\.\d+)\s*$/;
+
 /** Lower edge of each category in ug/m3, for slider markers. */
 export const CATEGORY_MARKERS = Object.freeze(
   PM25_BREAKPOINTS_2024.map((b) => Object.freeze({ key: b.key, pm25: b.lo10 / 10 })),
@@ -51,8 +53,9 @@ export function sanitizePm25(raw) {
   if (typeof raw === 'boolean') return invalidPm25(raw, 'invalid');
   if (typeof raw === 'string' && raw.trim() === '') return invalidPm25(raw, 'missing');
   if (typeof raw !== 'number' && typeof raw !== 'string') return invalidPm25(raw, 'invalid');
+  if (typeof raw === 'string' && !STRICT_DECIMAL_PM25.test(raw)) return invalidPm25(raw, 'invalid');
   const n = Number(raw);
-  if (!Number.isFinite(n)) return invalidPm25(raw, 'invalid');
+  if (!Number.isFinite(n) || Object.is(n, -0)) return invalidPm25(raw, 'invalid');
   if (n < 0 || n > PM25_INPUT_MAX) return invalidPm25(raw, 'range');
   return { value: n, valid: true, reason: null, raw: n };
 }

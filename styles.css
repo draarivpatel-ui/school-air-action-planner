@@ -219,7 +219,7 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .ln-axis { stroke: var(--rule-strong); stroke-width: 1; }
 .ln-grid { stroke: var(--rule); stroke-width: 1; }
 .tx-axis { fill: var(--muted); font-size: 14px; font-family: var(--sans); }
-.tx-lbl { fill: var(--ink); font-size: 15px; font-weight: 650; font-family: var(--sans); }
+.tx-lbl { fill: var(--ink); font-size: 14px; font-weight: 650; font-family: var(--sans); }
 .tx-good { fill: var(--c-good-edge); font-size: 14px; font-weight: 650; font-family: var(--sans); }
 .area-on { fill: var(--accent); opacity: 0.08; }
 

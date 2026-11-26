@@ -168,6 +168,25 @@ test('numeric strings are accepted', () => {
   assert.equal(r.inputValid, true);
 });
 
+test('non-decimal numeric string literals are invalid', () => {
+  for (const raw of ['0x0', '0x2a', '0b1010', '0o10', '1e2', '-0']) {
+    const s = sanitizePm25(raw);
+    assert.equal(s.valid, false, raw);
+    assert.equal(s.value, null, raw);
+    assert.equal(pm25ToAqi(raw).inputValid, false, raw);
+  }
+  assert.equal(sanitizePm25(-0).valid, false);
+});
+
+test('decimal zero spellings remain valid', () => {
+  for (const raw of ['0', '0.0', '.0', '0.', ' 0 ']) {
+    const s = sanitizePm25(raw);
+    assert.equal(s.valid, true, raw);
+    assert.equal(s.value, 0, raw);
+    assert.equal(pm25ToAqi(raw).aqi, 0, raw);
+  }
+});
+
 test('zero is valid Good with AQI 0', () => {
   const r = pm25ToAqi(0);
   assert.equal(r.aqi, 0);

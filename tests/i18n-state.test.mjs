@@ -5,7 +5,7 @@ import { STRINGS, LANGS, t, placeholders, normalizeLang, formatNumber, formatMon
 import { CATEGORY_KEYS } from '../js/epa-aqi.mjs';
 import { ROOM_TYPES, CLEANER_TYPES, planClassroom } from '../js/box-model.mjs';
 import { PRESETS, PRESET_IDS, presetFor, encodeHash, decodeHash, DEMO_PRESET, START_PRESET } from '../js/state.mjs';
-import { runSelfTest } from '../js/self-test.mjs';
+import { runSelfTest } from '../js/self-check.mjs';
 
 const ROOT = new URL('..', import.meta.url);
 const read = (p) => readFileSync(new URL(p, ROOT), 'utf8');
@@ -186,6 +186,35 @@ test('a language-only hash carries no state', () => {
   assert.equal(d.hasState, false);
 });
 
+test('language-only hashes keep the clear-day sample valid', () => {
+  for (const L of LANGS) {
+    const d = decodeHash(`#lang=${L}`);
+    assert.equal(d.state.outdoorPm25, PRESETS.clear.outdoorPm25);
+    assert.equal(planClassroom(d.state).inputValid, true);
+    assert.equal(planClassroom(d.state).outdoor.pm25, 6.2);
+  }
+});
+
+test('scenario hashes without pm keep PM2.5 missing in English and Spanish', () => {
+  for (const L of LANGS) {
+    const d = decodeHash(`#lang=${L}&room=gym&n=2`);
+    assert.equal(d.lang, L);
+    assert.equal(d.hasState, true);
+    assert.equal(d.state.outdoorPm25, '');
+    assert.equal(planClassroom(d.state).inputValid, false);
+    assert.equal(planClassroom(d.state).outdoor.invalidReason, 'missing');
+  }
+});
+
+test('other scenario parameter names without pm also withhold results', () => {
+  for (const param of ['preset=wildfire', 'students=30', 'sqft=6000', 'cleaner=cr_box']) {
+    const d = decodeHash(`#lang=en&${param}`);
+    assert.equal(d.hasState, true, param);
+    assert.equal(d.state.outdoorPm25, '', param);
+    assert.equal(planClassroom(d.state).inputValid, false, param);
+  }
+});
+
 test('very long hashes are cut before parsing', () => {
   const d = decodeHash(`#lang=es&${'x='.repeat(5000)}`);
   assert.equal(d.lang, 'es');
@@ -208,6 +237,15 @@ test('activity guidance follows EPA school flag program limits in both languages
     assert.ok(/cooled and ventilated|frescos y ventilados/.test(d['decision.very_unhealthy.general']));
     assert.ok(/district decisions, not EPA mandates|corresponde al distrito, no es un mandato de la EPA/.test(d['decision.hazardous.athletics']));
     assert.ok(/all children|todos los niños/.test(d['decision.hazardous.general']));
+  }
+});
+
+test('orange and red asthma guidance names quick-relief medicine and symptom action in both languages', () => {
+  for (const key of ['decision.usg.sensitive', 'decision.unhealthy.sensitive']) {
+    assert.ok(STRINGS.en[key].includes('take action if they appear'), key);
+    assert.ok(STRINGS.en[key].includes('keep quick-relief medicine handy'), key);
+    assert.ok(STRINGS.es[key].includes('tome medidas si aparecen'), key);
+    assert.ok(STRINGS.es[key].includes('tener a mano medicamentos de acción rápida'), key);
   }
 });
 

@@ -270,6 +270,28 @@ const NAMES_JS = `(() => { const bad = [];
     if (!name) bad.push(el.id || el.name || el.type); }
   return bad; })()`;
 
+const CHART_TEXT_BOUNDS_JS = `(() => {
+  const svg = document.querySelector('#chart svg');
+  if (!svg) return { count: 0, bad: ['missing chart svg'], minRightPad: 0, minBottomPad: 0 };
+  const vb = svg.viewBox.baseVal;
+  const bad = [];
+  let minRightPad = Infinity;
+  let minBottomPad = Infinity;
+  const texts = [...svg.querySelectorAll('text')];
+  for (const el of texts) {
+    let b;
+    try { b = el.getBBox(); } catch (err) { bad.push((el.textContent || 'text') + ' bbox unavailable'); continue; }
+    const right = b.x + b.width;
+    const bottom = b.y + b.height;
+    minRightPad = Math.min(minRightPad, vb.width - right);
+    minBottomPad = Math.min(minBottomPad, vb.height - bottom);
+    if (b.x < 0 || b.y < 0 || right > vb.width || bottom > vb.height) {
+      bad.push((el.textContent || 'text') + ' bbox ' + [b.x, b.y, right, bottom].map((v) => v.toFixed(2)).join(',') + ' viewBox ' + vb.width + 'x' + vb.height);
+    }
+  }
+  return { count: texts.length, bad, minRightPad, minBottomPad };
+})()`;
+
 function countPdfPages(buf) {
   return (buf.toString('latin1').match(/\/Type\s*\/Page(?![a-zA-Z])/g) || []).length;
 }
@@ -371,7 +393,22 @@ async function auditViewport(cdp, base, vp) {
 async function auditValidationAndTruth(cdp, base) {
   const { page, targetId } = await openPage(cdp, base);
   await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
-  const bad = ['-4', '', 'NaN', 'Infinity', '501'];
+  const origin = new URL(base).origin;
+  for (const lang of ['en', 'es']) {
+    await page.send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
+    await page.fresh(`${base}index.html?clean=${lang}#lang=${lang}`);
+    check(`${lang} language-only hash keeps the clear-day sample`, (await page.value('pm-number')) === '6.2' && (await page.text('aqi-cat')) === (lang === 'en' ? 'Good' : 'Buena') && await page.eval("document.getElementById('pm-error').hidden"));
+  }
+  for (const [lang, errorText, noCategory] of [
+    ['en', 'Enter a numeric PM2.5', 'No valid AQI category'],
+    ['es', 'Ingrese un valor numérico', 'No hay categoría ICA válida'],
+  ]) {
+    await page.send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
+    await page.fresh(`${base}index.html?missingpm=${lang}#lang=${lang}&room=gym&n=2`);
+    check(`${lang} scenario hash missing pm: bilingual validation error is visible`, await page.eval(`!document.getElementById('pm-error').hidden && document.getElementById('pm-error').textContent.includes(${JSON.stringify(errorText)})`));
+    check(`${lang} scenario hash missing pm: guidance and sizing are withheld`, await page.eval(`document.getElementById('guidance-list').hidden && !document.getElementById('indoor-invalid').hidden && !document.getElementById('budget-invalid').hidden && document.getElementById('rec-block').hidden && document.getElementById('aqi-cat').textContent === ${JSON.stringify(noCategory)}`));
+  }
+  const bad = ['-4', '', 'NaN', 'Infinity', '501', '0x0', '0x2a', '0b1010'];
   for (let i = 0; i < bad.length; i += 1) {
     await page.fresh(`${base}index.html?bad=${i}#lang=en&pm=${bad[i]}`);
     check(`invalid PM2.5 ${bad[i] || 'empty'}: bilingual validation error is visible`, await page.eval("!document.getElementById('pm-error').hidden && document.getElementById('pm-error').textContent.includes('Enter a numeric PM2.5')"));
@@ -412,6 +449,25 @@ async function auditValidationAndTruth(cdp, base) {
   check('outdoor screening estimate label is visible', await page.eval("document.getElementById('out1-screening').textContent.includes('PM2.5 screening estimate') && document.getElementById('s-screening').textContent.includes('AirNow NowCast uses multi-hour readings')"));
   check('indoor badges use modeled target labels, not outdoor categories', await page.eval("document.getElementById('in-off-cat').textContent.includes('modeled planning target') && !['Good','Moderate'].includes(document.getElementById('in-off-cat').textContent)"));
   check('validation audit produced no console errors', page.errors.length === 0, page.errors.join(' | '));
+  await cdp.send('Target.closeTarget', { targetId });
+}
+
+async function auditChartTextBounds(cdp, base) {
+  const { page, targetId } = await openPage(cdp, base);
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  const cases = [
+    { lang: 'en', name: 'demo', hash: 'lang=en&pm=148.6&room=portable&area=768&ceil=8&kids=30&unit=cr_box&n=2' },
+    { lang: 'es', name: 'demo', hash: 'lang=es&pm=148.6&room=portable&area=768&ceil=8&kids=30&unit=cr_box&n=2' },
+    { lang: 'en', name: 'worst gym', hash: 'lang=en&pm=500&room=gym&area=20000&ceil=40&kids=500&unit=commercial_hepa&n=6' },
+    { lang: 'es', name: 'worst gym', hash: 'lang=es&pm=500&room=gym&area=20000&ceil=40&kids=500&unit=commercial_hepa&n=6' },
+  ];
+  for (const c of cases) {
+    await page.fresh(`${base}index.html?chartbounds=${c.lang}-${encodeURIComponent(c.name)}#${c.hash}`);
+    const bounds = await page.eval(CHART_TEXT_BOUNDS_JS);
+    const detail = bounds.bad.length ? bounds.bad.slice(0, 3).join(' | ') : `${bounds.count} texts, right pad ${Math.round(bounds.minRightPad * 100) / 100}, bottom pad ${Math.round(bounds.minBottomPad * 100) / 100}`;
+    check(`chart text ${c.lang} ${c.name}: every SVG text bbox is inside the viewBox`, bounds.count > 0 && bounds.bad.length === 0 && bounds.minRightPad >= 4, detail);
+  }
+  check('chart text bounds audit produced no console errors', page.errors.length === 0, page.errors.join(' | '));
   await cdp.send('Target.closeTarget', { targetId });
 }
 
@@ -462,6 +518,10 @@ async function auditPrint(cdp, base) {
     { lang: 'es', name: 'demo', hash: 'lang=es&pm=148.6&room=portable&area=768&ceil=8&kids=30&unit=cr_box&n=2' },
     { lang: 'en', name: 'worst', hash: 'lang=en&pm=500&room=gym&area=20000&ceil=40&kids=500&unit=commercial_hepa&n=6' },
     { lang: 'es', name: 'worst', hash: 'lang=es&pm=500&room=gym&area=20000&ceil=40&kids=500&unit=commercial_hepa&n=6' },
+    { lang: 'en', name: 'orange', hash: 'lang=en&pm=40&room=standard&area=900&ceil=10&kids=26&unit=cr_box&n=1', asthma: ['take action if they appear', 'keep quick-relief medicine handy'] },
+    { lang: 'es', name: 'orange', hash: 'lang=es&pm=40&room=standard&area=900&ceil=10&kids=26&unit=cr_box&n=1', asthma: ['tome medidas si aparecen', 'tener a mano medicamentos de acción rápida'] },
+    { lang: 'en', name: 'red', hash: 'lang=en&pm=80&room=standard&area=900&ceil=10&kids=26&unit=cr_box&n=1', asthma: ['take action if they appear', 'keep quick-relief medicine handy'] },
+    { lang: 'es', name: 'red', hash: 'lang=es&pm=80&room=standard&area=900&ceil=10&kids=26&unit=cr_box&n=1', asthma: ['tome medidas si aparecen', 'tener a mano medicamentos de acción rápida'] },
   ];
   for (const c of cases) {
     await page.fresh(`${base}index.html#${c.hash}`);
@@ -483,6 +543,7 @@ async function auditPrint(cdp, base) {
     check(`${label}: last disclosure and sign line fit inside the page`, fit.signBottom <= 960 && fit.liBottom <= 960, `bottom ${Math.round(fit.signBottom)} of 960 px`);
     const honesty = c.lang === 'en' ? 'Modeled projection, not a live sensor feed.' : 'Proyección modelada, no una lectura de sensor en vivo.';
     check(`${label}: sheet carries the honesty label in its language`, fit.text.includes(honesty));
+    if (c.asthma) check(`${label}: sheet carries symptom action and quick-relief asthma medicine`, c.asthma.every((part) => fit.text.includes(part)));
     if (c.name === 'demo') await page.shot(`print-${c.lang}.png`);
     await page.send('Emulation.setEmulatedMedia', { media: '' });
     await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -516,6 +577,7 @@ async function main() {
     await auditReducedMotion(cdp, base);
     await auditWorstCase(cdp, base);
     await auditValidationAndTruth(cdp, base);
+    await auditChartTextBounds(cdp, base);
     await auditPrint(cdp, base);
     publishArtifacts();
     try { await cdp.send('Browser.close'); } catch { /* closing */ }

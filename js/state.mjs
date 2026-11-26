@@ -19,6 +19,12 @@ export const START_PRESET = 'clear';
 
 const FIELDS = Object.freeze(['outdoorPm25', 'roomType', 'areaSqFt', 'ceilingFt', 'students', 'cleanerType', 'cleanerCount']);
 const SHORT = Object.freeze({ outdoorPm25: 'pm', roomType: 'room', areaSqFt: 'area', ceilingFt: 'ceil', students: 'kids', cleanerType: 'unit', cleanerCount: 'n' });
+const SCENARIO_PARAM_KEYS = new Set([
+  'pm', 'pm25', 'pm2.5', 'outdoorpm', 'outdoorpm25',
+  'room', 'roomtype', 'area', 'sqft', 'areasqft', 'ceil', 'ceiling', 'ceilingft',
+  'kids', 'students', 'studentcount', 'unit', 'units', 'cleaner', 'cleaners', 'cleanertype',
+  'n', 'count', 'cleanercount', 'preset',
+]);
 
 /** Which preset (if any) exactly matches a state; otherwise 'custom'. */
 export function presetFor(state) {
@@ -41,7 +47,8 @@ export function encodeHash(state, lang) {
 
 /**
  * Decode a location hash. Returns { lang, state, hasState }. Garbage is ignored and
- * missing fields fall back to the starting preset, so a hostile hash can only pick valid values.
+ * missing fields fall back to the starting preset, except that a scenario hash without
+ * pm keeps PM2.5 missing instead of borrowing the clear-day sample.
  */
 export function decodeHash(hash) {
   const raw = typeof hash === 'string' ? hash.replace(/^#/, '') : '';
@@ -55,6 +62,10 @@ export function decodeHash(hash) {
   const lang = LANGS.includes(langRaw) ? langRaw : null;
   const base = { ...PRESETS[START_PRESET] };
   let hasState = false;
+  let hasScenarioParam = false;
+  for (const key of params.keys()) {
+    if (SCENARIO_PARAM_KEYS.has(key.toLowerCase())) hasScenarioParam = true;
+  }
   for (const f of FIELDS) {
     const v = params.get(SHORT[f]);
     if (v !== null) {
@@ -62,5 +73,6 @@ export function decodeHash(hash) {
       base[f] = f === 'roomType' || f === 'cleanerType' || f === 'outdoorPm25' ? v : Number(v);
     }
   }
-  return { lang, state: sanitizeInputs(base), hasState };
+  if (hasScenarioParam && params.get(SHORT.outdoorPm25) === null) base.outdoorPm25 = '';
+  return { lang, state: sanitizeInputs(base), hasState: hasState || hasScenarioParam };
 }

@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "start": "python3 -m http.server 8000",
-    "test": "node --test --test-concurrency=1 tests/*.test.mjs",
+    "test": "node --test --test-concurrency=1",
     "audit:browser": "node tests/browser-audit.mjs"
   },
   "author": "draarivpatel-ui",

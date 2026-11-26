@@ -8,7 +8,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
 const html = read('index.html');
 const css = read('styles.css');
-const JS_FILES = ['js/app.mjs', 'js/epa-aqi.mjs', 'js/box-model.mjs', 'js/i18n.mjs', 'js/state.mjs', 'js/self-test.mjs'];
+const JS_FILES = ['js/app.mjs', 'js/epa-aqi.mjs', 'js/box-model.mjs', 'js/i18n.mjs', 'js/state.mjs', 'js/self-check.mjs'];
 const js = Object.fromEntries(JS_FILES.map((f) => [f, read(f)]));
 
 function walk(dir, out = []) {
