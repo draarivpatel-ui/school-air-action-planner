@@ -122,6 +122,18 @@ test('truncateToTenths absorbs binary float error at every category start', () =
   }
 });
 
+test('truncation never rounds a hair below a tenth barrier up into the next category', () => {
+  assert.equal(truncateToTenths(4.999999999), 49);
+  assert.equal(truncateToTenths(35.499999999), 354);
+  assert.equal(truncateToTenths(35.49999999999999), 354);
+  assert.equal(truncateToTenths(55.499999999), 554);
+  assert.equal(pm25ToAqi(4.999999999).pm25, 4.9);
+  assert.equal(pm25ToAqi(4.999999999).key, 'good');
+  assert.equal(pm25ToAqi(35.499999999).pm25, 35.4);
+  assert.equal(pm25ToAqi(35.499999999).key, 'moderate');
+  assert.equal(pm25ToAqi(55.499999999).key, 'usg');
+});
+
 test('interior AQI values follow the linear EPA formula with rounding', () => {
   // 12.0 in Moderate: (100 - 51) / (35.4 - 9.1) * (12.0 - 9.1) + 51 = 56.40
   assert.equal(pm25ToAqi(12.0).aqi, 56);

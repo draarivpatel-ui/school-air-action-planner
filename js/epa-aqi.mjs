@@ -91,9 +91,19 @@ export function formatPm25PlainDecimal(raw) {
   return trimFractionalZeros(text);
 }
 
-/** Truncate to 0.1 ug/m3 as integer tenths. A tiny epsilon absorbs binary float error (e.g. 9.1 * 10). */
+/**
+ * Truncate to 0.1 ug/m3 as integer tenths. The shortest decimal string is used instead of a
+ * large epsilon on value * 10, because a large epsilon also rounds a value such as 35.499999999
+ * up to 355 and would put it in the next AQI category. Negative values (never valid as PM2.5)
+ * keep the historical floor behavior.
+ */
 export function truncateToTenths(value) {
-  return Math.floor(value * 10 + 1e-7);
+  if (!Number.isFinite(value)) return NaN;
+  if (value < 0) return Math.floor(value * 10 + 1e-7);
+  const text = String(value);
+  if (/[eE]/.test(text)) return Math.floor(value * 10 + 1e-7);
+  const [whole, frac = ''] = text.split('.');
+  return Number(whole) * 10 + Number(frac[0] || '0');
 }
 
 /**
