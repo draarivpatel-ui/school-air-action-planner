@@ -2,7 +2,7 @@
  * DOM wiring. All text goes in through textContent or SVG text nodes; no HTML string parsing anywhere.
  */
 
-import { outdoorDecision, pm25ToAqi, sliderToPm25, pm25ToSlider, CATEGORY_KEYS, sanitizePm25 } from './epa-aqi.mjs';
+import { outdoorDecision, pm25ToAqi, sliderToPm25, pm25ToSlider, CATEGORY_KEYS, sanitizePm25, formatPm25PlainDecimal } from './epa-aqi.mjs';
 import { planClassroom, sanitizeInputs, ROOM_TYPES, CLEANER_TYPES, TARGET_INDOOR_PM25, LIMITS, meetsTargets } from './box-model.mjs';
 import { t, normalizeLang, formatNumber, formatMoney, formatDate, formatStudentCount } from './i18n.mjs';
 import { PRESETS, DEMO_PRESET, START_PRESET, presetFor, encodeHash, decodeHash } from './state.mjs';
@@ -70,7 +70,10 @@ function setRadio(name, value) {
 
 function syncControls(skipId) {
   const s = app.inputs;
-  if (skipId !== 'pm-number') $('pm-number').value = String(s.outdoorPm25);
+  if (skipId !== 'pm-number') {
+    const plainPm = formatPm25PlainDecimal(s.outdoorPm25);
+    $('pm-number').value = plainPm === null ? String(s.outdoorPm25) : plainPm;
+  }
   if (skipId !== 'pm-slider') $('pm-slider').value = String(Math.round(pm25ToSlider(s.outdoorPm25)));
   if (skipId !== 'area') $('area').value = String(s.areaSqFt);
   if (skipId !== 'ceiling') $('ceiling').value = String(s.ceilingFt);

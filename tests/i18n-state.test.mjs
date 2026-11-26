@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { STRINGS, LANGS, t, placeholders, normalizeLang, formatNumber, formatMoney, formatDate, formatStudentCount } from '../js/i18n.mjs';
-import { CATEGORY_KEYS } from '../js/epa-aqi.mjs';
+import { CATEGORY_KEYS, formatPm25PlainDecimal } from '../js/epa-aqi.mjs';
 import { ROOM_TYPES, CLEANER_TYPES, planClassroom } from '../js/box-model.mjs';
 import { PRESETS, PRESET_IDS, presetFor, encodeHash, decodeHash, DEMO_PRESET, START_PRESET } from '../js/state.mjs';
 import { runSelfTest } from '../js/self-check.mjs';
@@ -147,6 +147,53 @@ test('hash round trip keeps every field and the language', () => {
       assert.equal(d.lang, L);
       assert.equal(d.hasState, true);
       assert.deepEqual(d.state, { ...PRESETS[id] });
+    }
+  }
+});
+
+test('plain-decimal PM2.5 formatting trims zeros and never uses scientific notation', () => {
+  const cases = [
+    [0.0000001, '0.0000001'],
+    [0.0000000001, '0.0000000001'],
+    [1e-12, '0.000000000001'],
+    [0, '0'],
+    ['0.0', '0'],
+    ['6.2000', '6.2'],
+    [35.4, '35.4'],
+    [500, '500'],
+  ];
+  for (const [raw, expected] of cases) {
+    const formatted = formatPm25PlainDecimal(raw);
+    assert.equal(formatted, expected, String(raw));
+    assert.ok(!/[eE]/.test(formatted), String(raw));
+  }
+  const subnormal = formatPm25PlainDecimal(Number.MIN_VALUE);
+  assert.ok(subnormal.startsWith('0.') && subnormal.endsWith('5') && !/[eE]/.test(subnormal));
+  assert.equal(Number(subnormal), Number.MIN_VALUE);
+  for (const raw of ['1e-7', '500.1', 1e12, NaN, Infinity, -0]) assert.equal(formatPm25PlainDecimal(raw), null, String(raw));
+});
+
+test('hash PM2.5 round trip always uses plain decimal notation', () => {
+  const cases = [
+    [0.0000001, '0.0000001'],
+    [0.0000000001, '0.0000000001'],
+    [1e-12, '0.000000000001'],
+    [0, '0'],
+    [6.2, '6.2'],
+    [35.4, '35.4'],
+    [500, '500'],
+  ];
+  for (const [pm, expected] of cases) {
+    for (const L of LANGS) {
+      const hash = encodeHash({ ...PRESETS.clear, outdoorPm25: pm }, L);
+      const pmParam = new URLSearchParams(hash).get('pm');
+      assert.equal(pmParam, expected, `${pm} in ${L}`);
+      assert.ok(!/[eE]/.test(pmParam), `${pm} in ${L}`);
+      const decoded = decodeHash(`#${hash}`);
+      assert.equal(decoded.state.outdoorPm25, pm, `${pm} in ${L}`);
+      assert.equal(planClassroom(decoded.state).inputValid, true, `${pm} in ${L}`);
+      const rewritten = new URLSearchParams(encodeHash(decoded.state, L)).get('pm');
+      assert.equal(rewritten, expected, `${pm} in ${L}`);
     }
   }
 });

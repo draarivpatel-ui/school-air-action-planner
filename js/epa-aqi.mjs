@@ -60,6 +60,37 @@ export function sanitizePm25(raw) {
   return { value: n, valid: true, reason: null, raw: n };
 }
 
+function trimFractionalZeros(text) {
+  if (!text.includes('.')) return text;
+  return text.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '');
+}
+
+function expandExponentialDecimal(text) {
+  const [coefficient, exponentText] = text.toLowerCase().split('e');
+  const exponent = Number(exponentText);
+  const sign = coefficient.startsWith('-') ? '-' : '';
+  const unsigned = sign ? coefficient.slice(1) : coefficient;
+  const [integerPart, fractionPart = ''] = unsigned.split('.');
+  const digits = `${integerPart}${fractionPart}`;
+  const point = integerPart.length + exponent;
+  if (point <= 0) return `${sign}0.${'0'.repeat(-point)}${digits}`;
+  if (point >= digits.length) return `${sign}${digits}${'0'.repeat(point - digits.length)}`;
+  return `${sign}${digits.slice(0, point)}.${digits.slice(point)}`;
+}
+
+/**
+ * Format a valid PM2.5 value as a plain decimal string, never in scientific notation.
+ * Fractional trailing zeros are removed. Returns null for invalid input so callers can
+ * preserve the invalid raw text instead of making it look accepted.
+ */
+export function formatPm25PlainDecimal(raw) {
+  const parsed = sanitizePm25(raw);
+  if (!parsed.valid) return null;
+  let text = String(parsed.value);
+  if (/[eE]/.test(text)) text = expandExponentialDecimal(text);
+  return trimFractionalZeros(text);
+}
+
 /** Truncate to 0.1 ug/m3 as integer tenths. A tiny epsilon absorbs binary float error (e.g. 9.1 * 10). */
 export function truncateToTenths(value) {
   return Math.floor(value * 10 + 1e-7);

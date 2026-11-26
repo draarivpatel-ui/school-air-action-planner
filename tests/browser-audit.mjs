@@ -426,6 +426,19 @@ async function auditValidationAndTruth(cdp, base) {
   await page.eval("(() => { const el = document.getElementById('pm-number'); el.value = '-4'; el.dispatchEvent(new Event('input', { bubbles: true })); })()");
   check('typed invalid input is rejected rather than normalized', await page.eval("!document.getElementById('pm-error').hidden && document.getElementById('aqi-value').textContent === '?'"));
 
+  const prohibitedLiterals = ['0x0', '0x2a', '0b1010', '0o10', '1e2', '-0'];
+  for (const lang of ['en', 'es']) {
+    const errorText = lang === 'en' ? 'Enter a numeric PM2.5' : 'Ingrese un valor numérico';
+    const rejected = [];
+    for (let i = 0; i < prohibitedLiterals.length; i += 1) {
+      const raw = prohibitedLiterals[i];
+      await page.fresh(`${base}index.html?prohibited=${lang}-${i}#lang=${lang}&pm=${encodeURIComponent(raw)}`);
+      const ok = await page.eval(`!document.getElementById('pm-error').hidden && document.getElementById('pm-error').textContent.includes(${JSON.stringify(errorText)}) && document.getElementById('aqi-value').textContent === '?' && document.getElementById('guidance-list').hidden && document.getElementById('rec-block').hidden`);
+      if (ok) rejected.push(raw);
+    }
+    check(`${lang} all six prohibited numeric literals are rejected`, rejected.length === prohibitedLiterals.length, `${rejected.length} of ${prohibitedLiterals.length}`);
+  }
+
   const gymHash = 'lang=en&pm=500&room=gym&area=20000&ceil=40&kids=500&unit=commercial_hepa&n=6';
   await page.fresh(`${base}index.html?gymendpoint=1#${gymHash}`);
   const chartText = await page.eval("document.getElementById('chart').textContent + ' ' + document.querySelector('#chart desc').textContent");
@@ -449,6 +462,45 @@ async function auditValidationAndTruth(cdp, base) {
   check('outdoor screening estimate label is visible', await page.eval("document.getElementById('out1-screening').textContent.includes('PM2.5 screening estimate') && document.getElementById('s-screening').textContent.includes('AirNow NowCast uses multi-hour readings')"));
   check('indoor badges use modeled target labels, not outdoor categories', await page.eval("document.getElementById('in-off-cat').textContent.includes('modeled planning target') && !['Good','Moderate'].includes(document.getElementById('in-off-cat').textContent)"));
   check('validation audit produced no console errors', page.errors.length === 0, page.errors.join(' | '));
+  await cdp.send('Target.closeTarget', { targetId });
+}
+
+async function auditTinyPmSharedLinkReload(cdp, base) {
+  const { page, targetId } = await openPage(cdp, base);
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
+  const origin = new URL(base).origin;
+  const snapshotJs = `(() => ({
+    hash: location.hash,
+    pmParam: new URLSearchParams(location.hash.slice(1)).get('pm'),
+    input: document.getElementById('pm-number').value,
+    area: document.getElementById('area').value,
+    ceiling: document.getElementById('ceiling').value,
+    kids: document.getElementById('students').value,
+    count: document.getElementById('count').value,
+    room: document.querySelector('input[name=room]:checked').value,
+    unit: document.querySelector('input[name=cleaner]:checked').value,
+    preset: document.querySelector('input[name=preset]:checked').value,
+    aqi: document.getElementById('aqi-value').textContent,
+    category: document.getElementById('aqi-cat').textContent,
+    aqiPm: document.getElementById('aqi-pm').textContent,
+    errorHidden: document.getElementById('pm-error').hidden,
+    guidanceHidden: document.getElementById('guidance-list').hidden,
+    indoorHidden: document.getElementById('indoor-compare').hidden,
+    recHidden: document.getElementById('rec-block').hidden
+  }))()`;
+  for (const lang of ['en', 'es']) {
+    await page.send('Storage.clearDataForOrigin', { origin, storageTypes: 'local_storage' });
+    await page.fresh(`${base}index.html?tinyreload=${lang}#lang=${lang}&pm=0.0000001`);
+    const before = await page.eval(snapshotJs);
+    const category = lang === 'en' ? 'Good' : 'Buena';
+    check(`${lang} tiny PM2.5 shared link first load succeeds`, before.input === '0.0000001' && before.errorHidden && before.aqi === '0' && before.category === category && !before.guidanceHidden && !before.indoorHidden && !before.recHidden);
+    check(`${lang} tiny PM2.5 rewritten hash is plain decimal`, before.hash.includes('pm=0.0000001') && before.pmParam === '0.0000001' && !/[eE]/.test(before.pmParam), before.hash);
+    await page.reload();
+    const after = await page.eval(snapshotJs);
+    const keys = Object.keys(before);
+    check(`${lang} tiny PM2.5 reload keeps exact scenario and AQI results`, keys.every((k) => after[k] === before[k]), keys.filter((k) => after[k] !== before[k]).join(', '));
+  }
+  check('tiny PM2.5 reload audit produced no console errors', page.errors.length === 0, page.errors.join(' | '));
   await cdp.send('Target.closeTarget', { targetId });
 }
 
@@ -577,6 +629,7 @@ async function main() {
     await auditReducedMotion(cdp, base);
     await auditWorstCase(cdp, base);
     await auditValidationAndTruth(cdp, base);
+    await auditTinyPmSharedLinkReload(cdp, base);
     await auditChartTextBounds(cdp, base);
     await auditPrint(cdp, base);
     publishArtifacts();

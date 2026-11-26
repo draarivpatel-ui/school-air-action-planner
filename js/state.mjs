@@ -4,6 +4,7 @@
  */
 
 import { sanitizeInputs } from './box-model.mjs';
+import { formatPm25PlainDecimal } from './epa-aqi.mjs';
 import { normalizeLang, LANGS } from './i18n.mjs';
 
 /** Fixed demonstration scenarios. None of these is a measurement from a real school. */
@@ -36,12 +37,20 @@ export function presetFor(state) {
   return 'custom';
 }
 
+function serializeField(field, value) {
+  if (field === 'outdoorPm25') {
+    const plain = formatPm25PlainDecimal(value);
+    if (plain !== null) return plain;
+  }
+  return String(value);
+}
+
 /** Encode lang and inputs to a hash string without the leading '#'. */
 export function encodeHash(state, lang) {
   const s = sanitizeInputs(state);
   const params = new URLSearchParams();
   params.set('lang', normalizeLang(lang));
-  for (const f of FIELDS) params.set(SHORT[f], String(s[f]));
+  for (const f of FIELDS) params.set(SHORT[f], serializeField(f, s[f]));
   return params.toString();
 }
 
