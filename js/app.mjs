@@ -21,7 +21,15 @@ function storeSet(key, value) {
   try { window.localStorage.setItem(key, value); } catch { /* storage blocked: the hash still carries state */ }
 }
 
-const app = { lang: 'en', inputs: { ...PRESETS[START_PRESET] }, statusTimer: 0 };
+const HASH_WRITE_INTERVAL_MS = 500;
+const app = {
+  lang: 'en',
+  inputs: { ...PRESETS[START_PRESET] },
+  statusTimer: 0,
+  hashTimer: 0,
+  pendingHash: null,
+  lastHashWriteAt: 0,
+};
 
 function initialState() {
   const fromHash = decodeHash(window.location.hash);
@@ -37,6 +45,37 @@ function initialState() {
   }
   app.lang = normalizeLang(lang);
   app.inputs = sanitizeInputs(inputs);
+}
+
+function currentHash() {
+  return window.location.hash.replace(/^#/, '');
+}
+
+function writeHash(hash) {
+  app.lastHashWriteAt = performance.now();
+  try { window.history.replaceState(null, '', `#${hash}`); } catch { /* sandboxed frame */ }
+}
+
+function persistHash(hash) {
+  if (currentHash() === hash) {
+    app.pendingHash = null;
+    window.clearTimeout(app.hashTimer);
+    app.hashTimer = 0;
+    return;
+  }
+  const elapsed = performance.now() - app.lastHashWriteAt;
+  if (!app.lastHashWriteAt || elapsed >= HASH_WRITE_INTERVAL_MS) {
+    writeHash(hash);
+    return;
+  }
+  app.pendingHash = hash;
+  if (app.hashTimer) return;
+  app.hashTimer = window.setTimeout(() => {
+    app.hashTimer = 0;
+    const next = app.pendingHash;
+    app.pendingHash = null;
+    if (next && currentHash() !== next) writeHash(next);
+  }, HASH_WRITE_INTERVAL_MS - elapsed);
 }
 
 function pm25IsValid() {
@@ -345,9 +384,7 @@ function render() {
 
   // Persist and announce
   const hash = encodeHash(app.inputs, app.lang);
-  if (window.location.hash.replace(/^#/, '') !== hash) {
-    try { window.history.replaceState(null, '', `#${hash}`); } catch { /* sandboxed frame */ }
-  }
+  persistHash(hash);
   storeSet(STORE_LANG, app.lang);
   storeSet(STORE_STATE, hash);
   window.clearTimeout(app.statusTimer);

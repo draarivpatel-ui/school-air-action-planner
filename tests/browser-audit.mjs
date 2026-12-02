@@ -364,7 +364,12 @@ async function auditViewport(cdp, base, vp) {
   check(`${tag}: Spanish title`, (await page.eval('document.title')) === 'Planificador de Aire Escolar');
   check(`${tag}: Spanish category name`, ['Buena', 'Moderada', 'Insalubre para grupos sensibles', 'Insalubre', 'Muy insalubre', 'Peligrosa'].includes(await page.text('aqi-cat')));
   check(`${tag}: Spanish honesty label`, (await page.eval("document.querySelector('.honesty li').textContent")) === 'Proyección modelada, no una lectura de sensor en vivo.');
-  check(`${tag}: hash carries lang`, (await page.eval('location.hash')).includes('lang=es'));
+  let hashHasSpanish = false;
+  for (let i = 0; i < 16 && !hashHasSpanish; i += 1) {
+    hashHasSpanish = (await page.eval('location.hash')).includes('lang=es');
+    if (!hashHasSpanish) await new Promise((r) => setTimeout(r, 100));
+  }
+  check(`${tag}: hash carries lang after the trailing write`, hashHasSpanish);
   check(`${tag}: no horizontal overflow in Spanish`, await page.eval('document.documentElement.scrollWidth <= window.innerWidth'));
   const pmBefore = await page.value('pm-number');
   await page.reload();
@@ -461,6 +466,13 @@ async function auditValidationAndTruth(cdp, base) {
   check('print sheet has no permanent aria-hidden attribute', await page.eval("!document.getElementById('sheet').hasAttribute('aria-hidden') && getComputedStyle(document.getElementById('sheet')).display === 'none'"));
   check('outdoor screening estimate label is visible', await page.eval("document.getElementById('out1-screening').textContent.includes('PM2.5 screening estimate') && document.getElementById('s-screening').textContent.includes('AirNow NowCast uses multi-hour readings')"));
   check('indoor badges use modeled target labels, not outdoor categories', await page.eval("document.getElementById('in-off-cat').textContent.includes('modeled planning target') && !['Good','Moderate'].includes(document.getElementById('in-off-cat').textContent)"));
+
+  await page.fresh(`${base}index.html?hashburst=1#lang=en&pm=20`);
+  await page.eval("(() => { const original = history.replaceState.bind(history); window.__replaceCalls = 0; history.replaceState = (...args) => { window.__replaceCalls += 1; return original(...args); }; const slider = document.getElementById('pm-slider'); for (let i = 0; i < 120; i += 1) { slider.value = String(1 + (i % 650)); slider.dispatchEvent(new Event('input', { bubbles: true })); } })()");
+  await new Promise((r) => setTimeout(r, 750));
+  const burst = await page.eval("({ calls: window.__replaceCalls, pm: new URLSearchParams(location.hash.slice(1)).get('pm'), input: document.getElementById('pm-number').value })");
+  check('rapid slider input rate limits hash writes', burst.calls >= 1 && burst.calls <= 3, `${burst.calls} replaceState calls for 120 input events`);
+  check('trailing hash write lands on the final slider state', burst.pm === burst.input, `hash ${burst.pm}, input ${burst.input}`);
   check('validation audit produced no console errors', page.errors.length === 0, page.errors.join(' | '));
   await cdp.send('Target.closeTarget', { targetId });
 }
