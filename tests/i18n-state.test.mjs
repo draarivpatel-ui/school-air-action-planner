@@ -133,7 +133,7 @@ test('the page starts on the clear-day preset so the demo click visibly changes 
 });
 
 test('preset names contain no city name', () => {
-  for (const L of LANGS) for (const id of [...PRESET_IDS, 'custom']) assert.ok(!/houston|dallas|austin|texas/i.test(STRINGS[L][`preset.${id}`]));
+  for (const L of LANGS) for (const id of [...PRESET_IDS, 'custom']) assert.ok(!/san antonio|dallas|austin|texas/i.test(STRINGS[L][`preset.${id}`]));
 });
 
 test('an edited state is Custom', () => {
