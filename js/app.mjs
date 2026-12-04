@@ -29,6 +29,7 @@ const app = {
   hashTimer: 0,
   pendingHash: null,
   lastHashWriteAt: 0,
+  judgeDemoRan: false,
 };
 
 function initialState() {
@@ -187,6 +188,7 @@ function bindControls() {
   $('count-inc').addEventListener('click', () => update({ cleanerCount: app.inputs.cleanerCount + 1 }));
 
   $('demo-btn').addEventListener('click', runDemo);
+  $('judge-demo-btn').addEventListener('click', runJudgeDemo);
   $('print-btn').addEventListener('click', () => { renderSheet(planClassroom(app.inputs)); window.print(); });
   $('lang-toggle').addEventListener('click', () => {
     app.lang = app.lang === 'en' ? 'es' : 'en';
@@ -209,8 +211,7 @@ function bindControls() {
   });
 }
 
-function runDemo() {
-  update({ ...PRESETS[DEMO_PRESET] });
+function focusOutdoorResult() {
   const heading = $('out1-title');
   heading.focus({ preventScroll: true });
   const rect = heading.getBoundingClientRect();
@@ -218,6 +219,17 @@ function runDemo() {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     heading.closest('article').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
   }
+}
+
+function runDemo() {
+  update({ ...PRESETS[DEMO_PRESET] });
+  focusOutdoorResult();
+}
+
+function runJudgeDemo() {
+  app.judgeDemoRan = true;
+  update({ ...PRESETS[DEMO_PRESET] });
+  focusOutdoorResult();
 }
 
 /* ---------- rendering ---------- */
@@ -365,6 +377,37 @@ function renderInvalidOutputs(L) {
   $('chart-cap').textContent = t(L, 'invalid.withheld');
 }
 
+function renderJudgeProof(plan, dec, valid) {
+  const L = app.lang;
+  const card = $('judge-proof');
+  const out = $('judge-proof-text');
+  if (!valid) {
+    card.dataset.verdict = 'check';
+    out.textContent = t(L, 'judge.invalid');
+    return;
+  }
+  const pass = !plan.recommended.capped && plan.recommended.count !== null && plan.reductionPct >= 50;
+  card.dataset.verdict = pass ? 'pass' : 'check';
+  const typeName = t(L, `cleaner.${app.inputs.cleanerType}`);
+  const units = plan.recommended.capped
+    ? t(L, 'out3.noRecommendation')
+    : t(L, 'out3.units', { n: plan.recommended.count, type: typeName });
+  const upfront = t(L, 'out3.range', {
+    low: formatMoney(L, plan.budget.upfrontLow),
+    high: formatMoney(L, plan.budget.upfrontHigh),
+  });
+  out.textContent = t(L, 'judge.proof', {
+    verdict: t(L, pass ? 'judge.pass' : 'judge.check'),
+    aqi: dec.beyondIndex ? '500+' : String(dec.aqi),
+    category: catName(L, dec),
+    off: formatNumber(L, plan.baseline.indoorPm25),
+    on: formatNumber(L, plan.withCleaners.indoorPm25),
+    pct: formatNumber(L, plan.reductionPct, 0),
+    units,
+    upfront,
+  });
+}
+
 function render() {
   const L = app.lang;
   const valid = pm25IsValid();
@@ -381,6 +424,7 @@ function render() {
   }
 
   renderSheet(plan);
+  if (app.judgeDemoRan) renderJudgeProof(plan, dec, valid);
 
   // Persist and announce
   const hash = encodeHash(app.inputs, app.lang);

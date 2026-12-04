@@ -26,6 +26,16 @@
     <button type="button" class="lang" id="lang-toggle" lang="es" data-i18n="lang.switch" data-i18n-aria="lang.switchLabel" aria-label="Cambiar a español">Español</button>
   </header>
 
+  <section class="judge-strip" aria-labelledby="judge-title">
+    <h2 id="judge-title" class="visually-hidden" data-i18n="judge.title">Judge demo</h2>
+    <p class="problem" data-i18n="problem.statement">Smoke days force school nurses, teachers, and facilities staff to decide fast with incomplete data; this planner computes an outdoor-activity call, a modeled classroom cleanup curve, cleaner sizing, and a budget from one PM2.5 reading.</p>
+    <button type="button" class="judge-run" id="judge-demo-btn" data-i18n="judge.button">Run 30s Judge Demo</button>
+    <div class="judge-proof" id="judge-proof" role="status" aria-live="polite" data-verdict="idle">
+      <strong data-i18n="judge.proofLabel">Live proof</strong>
+      <span id="judge-proof-text" data-i18n="judge.idle">Press Run 30s Judge Demo to compute the wildfire classroom proof.</span>
+    </div>
+  </section>
+
   <section class="actionbar" aria-labelledby="presets-label">
     <button type="button" class="demo" id="demo-btn" data-i18n="demo.button">Run wildfire classroom demo</button>
     <fieldset class="presets">

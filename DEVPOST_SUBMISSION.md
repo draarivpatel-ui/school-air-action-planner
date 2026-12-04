@@ -9,14 +9,13 @@ School Air Action Planner turns one outdoor PM2.5 reading into a clear school ou
 - Live demo: [https://aariv.xyz/school-air-action-planner/](https://aariv.xyz/school-air-action-planner/)
 - Repository: [https://github.com/draarivpatel-ui/school-air-action-planner](https://github.com/draarivpatel-ui/school-air-action-planner)
 
-## 60-second judge demo script
+## 30-second judge demo script
 
-1. **0 to 10 seconds, start state:** Open the live demo. The page starts on **Normal clear day** with three input cards: **Outdoor PM2.5**, **Classroom**, and **Air cleaners**. Point out the three result cards and the **Read before acting** honesty panel.
-2. **10 to 25 seconds, wildfire scenario:** Click **Run wildfire classroom demo**. The fixed sample enters outdoor PM2.5 148.6 µg/m³, a portable classroom with 30 students, and two Corsi-Rosenthal boxes. The **Outdoor activity decision** card shows AQI 224, **Very Unhealthy**, and the headline **Move activities indoors or reschedule them**.
-3. **25 to 35 seconds, indoor model and budget:** In **Modeled indoor air**, the demo projection drops from 69.9 to 13.0 µg/m³ with the two existing boxes, while the two-hour chart shows the decay curve. In **Sizing and budget**, the sizing result begins with the four-unit Corsi-Rosenthal recommendation and the upfront range is $280 to $520.
-4. **35 to 45 seconds, edit the plan:** Press the plus stepper labeled **Add one unit**. The unit count becomes 3, modeled indoor PM2.5 drops below 13.0 µg/m³, and the scenario switches to **Custom** because the inputs no longer match the preset.
-5. **45 to 52 seconds, bilingual use:** Click **Español**. Labels, guidance, results, number formats, and the print sheet language switch to Spanish; click the language button again to return to English.
-6. **52 to 60 seconds, proof and handoff:** Point to **Print action sheet**, which renders a one-page US Letter action sheet. Finish in the footer with **Run self-test**; the output reports that every check passed.
+1. **0 to 5 seconds, problem and proof:** Open the live demo. The first strip states who is hurt on smoke days and what the planner computes. Click **Run 30s Judge Demo** once.
+2. **5 to 12 seconds, live computed proof:** The wildfire classroom scenario loads and the **Live proof** card recomputes the real result: AQI 224 Very Unhealthy, modeled indoor PM2.5 falling from 69.9 to 13.0 µg/m³, a four-unit Corsi-Rosenthal sizing result, and a $280 to $520 upfront range.
+3. **12 to 20 seconds, inspect the outputs:** Point to the outdoor decision, the two-hour decay chart, and the sizing and budget card. Emphasize that the page also labels the projection as modeled, not a live sensor feed.
+4. **20 to 26 seconds, interact:** Press **Add one unit**. The count becomes 3, indoor PM2.5 drops again, and the scenario switches to Custom because the inputs changed.
+5. **26 to 30 seconds, handoff:** Switch to **Español** and back, then mention **Print action sheet** and the footer self-test. The existing **Run wildfire classroom demo** button remains available for the same scenario without the judge proof flow.
 
 ## Inspiration
 

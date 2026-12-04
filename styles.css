@@ -68,6 +68,30 @@ button, input { font: inherit; color: inherit; }
 }
 .lang:hover { background: var(--ink); color: var(--paper); }
 
+/* Judge proof strip */
+.judge-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(280px, 0.85fr);
+  align-items: center;
+  gap: 12px 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.problem { margin: 0; font-family: var(--serif); font-size: 1.02rem; line-height: 1.35; }
+.judge-run {
+  min-height: 52px; min-width: 44px; padding: 12px 18px; border: 1.5px solid var(--ink); border-radius: var(--radius);
+  background: var(--ink); color: var(--paper); cursor: pointer; font-weight: 700; white-space: nowrap;
+}
+.judge-run:hover { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.judge-proof {
+  min-height: 52px; margin: 0; padding: 9px 12px; border: 1.5px solid var(--rule-strong); border-radius: var(--radius);
+  background: var(--card); display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  font-size: 0.88rem; line-height: 1.3;
+}
+.judge-proof strong { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.judge-proof[data-verdict="pass"] { border-color: var(--c-good-edge); background: var(--c-good-bg); }
+.judge-proof[data-verdict="check"] { border-color: var(--c-unhealthy-edge); background: var(--c-unhealthy-bg); }
+
 /* Action bar */
 .actionbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 18px 0; border-bottom: 1px solid var(--rule); }
 .demo {
@@ -257,6 +281,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 }
 @media (max-width: 900px) {
   .app { padding: 20px 20px 32px; }
+  .judge-strip { grid-template-columns: 1fr; }
+  .judge-run { width: 100%; }
   .inputs { grid-template-columns: 1fr; }
   .fields { grid-template-columns: 1.25fr 1fr 1fr; }
   .results { grid-template-columns: 1fr; }
