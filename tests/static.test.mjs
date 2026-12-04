@@ -39,7 +39,9 @@ test('CSP never allows unsafe-inline, unsafe-eval or a wildcard', () => {
 });
 
 test('no http or https URL is loaded by the page, styles or scripts', () => {
-  const allowed = new Set(['http://www.w3.org/2000/svg']);
+  // The social preview image is named by its first-party absolute URL because link
+  // crawlers need one; the page itself never requests it.
+  const allowed = new Set(['http://www.w3.org/2000/svg', 'https://aariv.xyz/school-air-action-planner/docs/og-preview.png']);
   for (const [name, src] of [['index.html', html], ['styles.css', css], ...Object.entries(js)]) {
     for (const m of src.matchAll(/https?:\/\/[^\s'")]+/g)) assert.ok(allowed.has(m[0]), `${name}: ${m[0]}`);
   }
