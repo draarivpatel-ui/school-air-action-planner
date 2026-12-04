@@ -8,6 +8,10 @@ A no-login browser tool that helps a school nurse, teacher, coach or facilities 
 
 One click prints a single US Letter **School Air Action Sheet** in English or Spanish.
 
+**Live demo:** [https://aariv.xyz/school-air-action-planner/](https://aariv.xyz/school-air-action-planner/)
+
+**Submission guide:** [DEVPOST_SUBMISSION.md](DEVPOST_SUBMISSION.md)
+
 ![Desktop view after the wildfire demo](docs/evidence/desktop-en-demo.png)
 
 ## Try it
@@ -22,7 +26,7 @@ Press **Run wildfire classroom demo**. The page loads a fixed sample: outdoor PM
 
 Every result recalculates as you type, drag or press arrow keys. The language button switches every label, result and the print sheet between English and Spanish. The chosen language and inputs are kept in the URL hash (so a link reproduces the scenario) and in localStorage.
 
-## Run locally
+## Quick start
 
 No build step and no dependencies.
 
@@ -30,6 +34,8 @@ No build step and no dependencies.
 python3 -m http.server 8000
 # open http://localhost:8000/
 ```
+
+The same server command is available as `npm start`.
 
 ES modules do not load from `file://`, so open it through any static server.
 
@@ -94,7 +100,7 @@ AQI categories use the EPA 2024 revised PM2.5 breakpoints: Good 0 to 9.0, Modera
 | `tests/*.test.mjs` | Node unit tests |
 | `tests/browser-audit.mjs` | Headless Chrome audit |
 
-## Tests
+## Verification
 
 ```sh
 npm test                 # node --test --test-concurrency=1
