@@ -39,10 +39,29 @@ test('CSP never allows unsafe-inline, unsafe-eval or a wildcard', () => {
   assert.ok(!/unsafe-inline|unsafe-eval|\*/.test(csp));
 });
 
+// The social preview tags name the first-party page address and preview image by absolute
+// URL because link crawlers need one. The page itself never requests them.
+const SOCIAL_URL_TAGS = /<meta\s+(?:property="og:(?:image|url)"|name="twitter:image")\s+content="https:\/\/aariv\.xyz\/school-air-action-planner(?:\/[^"]*)?">/g;
+
 test('zero external URLs are loaded by runtime HTML, CSS, JavaScript or the service worker', () => {
   const allowed = new Set(['http://www.w3.org/2000/svg']);
+  assert.equal((html.match(SOCIAL_URL_TAGS) || []).length, 3, 'exactly one page address and two preview image tags use the first-party address');
   for (const [name, src] of Object.entries(runtime)) {
-    for (const m of src.matchAll(/https?:\/\/[^\s'")]+/g)) assert.ok(allowed.has(m[0]), `${name}: ${m[0]}`);
+    const scanned = name === 'index.html' ? src.replace(SOCIAL_URL_TAGS, '') : src;
+    for (const m of scanned.matchAll(/https?:\/\/[^\s'")]+/g)) assert.ok(allowed.has(m[0]), `${name}: ${m[0]}`);
+  }
+});
+
+test('the first-party social allowance is narrow and still rejects other hosts', () => {
+  const firstParty = '<meta property="og:image" content="https://aariv.xyz/school-air-action-planner/docs/og-preview.png">';
+  assert.equal(firstParty.replace(SOCIAL_URL_TAGS, ''), '');
+  for (const foreign of [
+    '<meta property="og:image" content="https://example.com/docs/og-preview.png">',
+    '<meta property="og:image" content="https://aariv.xyz.example.com/school-air-action-planner/docs/og-preview.png">',
+    '<meta name="twitter:image" content="https://aariv.xyz/other-project/docs/og-preview.png">',
+    '<script src="https://aariv.xyz/school-air-action-planner/js/app.js"></script>',
+  ]) {
+    assert.ok(foreign.replace(SOCIAL_URL_TAGS, '').includes('https://'), foreign);
   }
 });
 
@@ -189,9 +208,12 @@ test('CSV download prepends a UTF-8 BOM for spreadsheet compatibility', () => {
 
 test('target outcomes use text as well as color on screen and in print', () => {
   const app = runtime['js/app.js'];
+  const label = "t(row.targetMet ? 'targetMet' : 'targetMissed')";
   assert.ok(app.includes('targetFinalText(row)'));
-  assert.ok(app.includes("t(row.targetMet ? 'targetMet' : 'targetMissed')"));
-  assert.ok((app.match(/targetFinalText\(row\)/g) || []).length >= 3);
+  assert.ok(app.includes(label));
+  // The screen table says it in one phrase; the print cell puts the label on its own line.
+  assert.equal((app.match(/t\(row\.targetMet \? 'targetMet' : 'targetMissed'\)/g) || []).length, 2);
+  assert.ok(app.includes("targetFinalValue(row) + ',', document.createElement('br'), t(row.targetMet ? 'targetMet' : 'targetMissed')"));
 });
 
 test('next-funding copy prices one added unit and avoids contradictory first-unit wording', () => {
@@ -404,4 +426,89 @@ test('allocation chart measures its host and wraps SVG action labels', () => {
   assert.ok(runtime['js/app.js'].includes('host.clientWidth'));
   assert.ok(runtime['js/app.js'].includes('chartWrap(formatAction(row.action)'));
   assert.ok(css.includes('.bar-action'));
+});
+
+test('print table uses fixed column proportions that add to one table width', () => {
+  const print = css.slice(css.indexOf('@media print'));
+  assert.ok(/\.sheet-table \{[^}]*table-layout: fixed/.test(print));
+  const widths = [...print.matchAll(/\.sheet-table th:nth-child\((\d)\) \{ width: ([\d.]+)%; \}/g)];
+  assert.deepEqual(widths.map((m) => Number(m[1])), [1, 2, 3, 4, 5]);
+  const total = widths.map((m) => Number(m[2])).reduce((sum, value) => sum + value, 0);
+  assert.ok(Math.abs(total - 100) < 1e-9, `column widths sum to ${total}`);
+  // The room name and the funded action carry the long text, so they take most of the width.
+  const room = Number(widths[1][2]);
+  const action = Number(widths[2][2]);
+  const rank = Number(widths[0][2]);
+  assert.ok(room > 35 && action > 20 && rank < 10, `room ${room}, action ${action}, rank ${rank}`);
+});
+
+test('long room names and long headers wrap inside their print cells instead of spilling over', () => {
+  const print = css.slice(css.indexOf('@media print'));
+  assert.ok(/\.sheet-table th, \.sheet-table td \{[^}]*overflow-wrap: anywhere/.test(print));
+  // The screen header rule is larger than the table text and forbids wrapping; fixed-width
+  // print columns need the table's own text size and a wrap instead of a word broken mid-way.
+  assert.ok(/\.sheet-table th \{[^}]*font-size: 1em; white-space: normal/.test(print));
+});
+
+test('a plan that funds more than four rooms prints on the compact sheet', () => {
+  const app = runtime['js/app.js'];
+  const print = css.slice(css.indexOf('@media print'));
+  assert.ok(app.includes('const COMPACT_PLAN_ROWS = 4;'));
+  assert.ok(app.includes("if (funded.length > COMPACT_PLAN_ROWS) $('sheet').setAttribute('data-plan', 'compact');"));
+  assert.ok(app.includes("else $('sheet').removeAttribute('data-plan');"));
+  for (const rule of ['.sheet[data-plan="compact"] { font-size:', '.sheet[data-plan="compact"] .sheet-table { font-size:', '.sheet[data-plan="compact"] footer {']) {
+    assert.ok(print.includes(rule), rule);
+  }
+  const compact = Number((print.match(/\.sheet\[data-plan="compact"\] \.sheet-table \{ font-size: ([\d.]+)pt/) || [])[1]);
+  const standard = Number((print.match(/\n\s+\.sheet-table \{[^}]*font-size: ([\d.]+)pt/) || [])[1]);
+  assert.ok(standard > compact && compact >= 7, `compact ${compact}pt must be smaller than standard ${standard}pt and at least 7pt`);
+});
+
+test('the sheet, its sections and its footer avoid breaking inside on shorter plans', () => {
+  const print = css.slice(css.indexOf('@media print'));
+  assert.ok(/\.sheet section \{[^}]*break-inside: avoid/.test(print));
+  assert.ok(/\.sheet footer \{[^}]*break-inside: avoid/.test(print));
+});
+
+test('the unspent remainder is written to the screen summary and the print budget line', () => {
+  const app = runtime['js/app.js'];
+  assert.ok(html.indexOf('<strong id="m-cost">$0</strong>\n              <span id="m-remaining"></span>') > 0);
+  assert.ok(app.includes("function remainderCopy(summary, budget)"));
+  assert.ok(app.includes("t(summary.remaining > 0 ? 'summary.remaining' : 'summary.remainingNone'"));
+  assert.ok(app.includes("$('m-remaining').textContent = remainderCopy(s, plan.scenario.budget);"));
+  // Print states it in one short clause on the budget line so the line does not grow.
+  assert.ok(app.includes("return summary.remaining > 0 ? t('print.unspent', { remaining: money(summary.remaining) }) : '';"));
+  assert.ok(app.includes('printRemainder(s),'));
+  // A zero budget shows no remainder sentence at all rather than a claim about zero dollars.
+  assert.ok(app.includes('if (!(budget > 0)) return \'\';'));
+});
+
+test('the room inventory states its limit and answers a refused add instead of ignoring it', () => {
+  const app = runtime['js/app.js'];
+  assert.ok(html.includes('class="pm-error" id="rooms-limit" role="alert" tabindex="-1" hidden data-i18n="rooms.limit"'));
+  assert.ok(html.includes('data-i18n="rooms.help">Edit the demonstration inventory or add rows for another wing. Up to 12 rooms can be entered.'));
+  assert.ok(app.includes("$('rooms-limit').hidden = scenario.rooms.length < Core.MAX_ROOMS;"));
+  assert.ok(app.includes('updateRoomLimit();'));
+  assert.ok(app.includes('if (scenario.rooms.length >= Core.MAX_ROOMS) {\n        announceRoomLimit();\n        return;\n      }'));
+  assert.ok(!app.includes('if (scenario.rooms.length >= Core.MAX_ROOMS) return;'), 'a refused add must not be a silent no-op');
+});
+
+test('selecting the Custom preset restores the radio that matches the loaded scenario', () => {
+  const app = runtime['js/app.js'];
+  assert.ok(app.includes("if (event.target.value !== 'custom') applyPreset(event.target.value);\n        else syncPresetControls();"));
+});
+
+test('a share link that changes only the fragment is read back through hashchange', () => {
+  const app = runtime['js/app.js'];
+  const start = app.indexOf("window.addEventListener('hashchange'");
+  assert.ok(start > 0);
+  const handler = app.slice(start, app.indexOf('\n    });', start));
+  assert.ok(handler.includes('Core.decodeScenarioHash(location.hash)'));
+  assert.ok(handler.includes('if (!decoded.scenario && !decoded.lang) return;'));
+  assert.ok(handler.includes('if (decoded.scenario) scenario = decoded.scenario;'));
+  assert.ok(handler.includes('renderNow({ syncControls: true })'));
+});
+
+test('skip link is a 44 px tall target', () => {
+  assert.ok(/\.skip \{[^}]*min-height: 44px/.test(css));
 });

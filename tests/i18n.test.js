@@ -86,3 +86,20 @@ test('dynamic proof and metric-detail copy is dictionary driven in both language
   }
   assert.ok(!app.includes('rooms funded, ${integer'), 'proof sentence must not be hardcoded English');
 });
+
+test('the unspent remainder sentence names the remainder and the budget in both languages', () => {
+  assert.equal(I18n.t('en', 'summary.remaining', { remaining: '$180', budget: '$1,500' }), '$180 of the $1,500 budget is unspent after this plan.');
+  assert.equal(I18n.t('es', 'summary.remaining', { remaining: '$180', budget: '$1,500' }), 'Quedan $180 del presupuesto de $1,500 sin gastar después de este plan.');
+  assert.equal(I18n.t('en', 'summary.remainingNone', { budget: '$4,840' }), 'This plan allocates the whole $4,840 budget.');
+  assert.equal(I18n.t('es', 'summary.remainingNone', { budget: '$4,840' }), 'Este plan asigna todo el presupuesto de $4,840.');
+  assert.equal(I18n.t('en', 'print.unspent', { remaining: '$180' }), '$180 unspent.');
+  assert.equal(I18n.t('es', 'print.unspent', { remaining: '$180' }), 'Quedan $180 sin gastar.');
+});
+
+test('the room limit is stated up front and explained in the limit notice', () => {
+  for (const lang of ['en', 'es']) {
+    assert.ok(I18n.t(lang, 'rooms.help').includes('12 rooms') || I18n.t(lang, 'rooms.help').includes('12 salones'), lang);
+    assert.ok(I18n.t(lang, 'rooms.limit').includes('12 rooms') || I18n.t(lang, 'rooms.limit').includes('12 salones'), lang);
+  }
+  assert.equal(I18n.t('en', 'rooms.limit'), 'The inventory holds the maximum of 12 rooms. Remove a room before adding another.');
+});

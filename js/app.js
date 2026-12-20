@@ -5,6 +5,9 @@
   const I18n = window.SchoolAirI18n;
   const STORAGE_KEY = 'school-air-action-planner-v2';
   const SVG_NS = 'http://www.w3.org/2000/svg';
+  // A plan that funds more than four rooms prints on the compact sheet, which keeps the
+  // twelve-room limit on one page in either language with long room names.
+  const COMPACT_PLAN_ROWS = 4;
 
   let lang = 'en';
   let scenario = Core.defaultScenario();
@@ -131,6 +134,16 @@
     }
     const error = $('rooms-error');
     if (error) error.hidden = !anyInvalid;
+  }
+
+  function updateRoomLimit() {
+    $('rooms-limit').hidden = scenario.rooms.length < Core.MAX_ROOMS;
+  }
+
+  function announceRoomLimit() {
+    const note = $('rooms-limit');
+    note.hidden = false;
+    note.focus();
   }
 
   function syncPresetControls() {
@@ -533,6 +546,18 @@
     });
   }
 
+  function remainderCopy(summary, budget) {
+    if (!(budget > 0)) return '';
+    return t(summary.remaining > 0 ? 'summary.remaining' : 'summary.remainingNone', {
+      remaining: money(summary.remaining),
+      budget: money(budget),
+    });
+  }
+
+  function printRemainder(summary) {
+    return summary.remaining > 0 ? t('print.unspent', { remaining: money(summary.remaining) }) : '';
+  }
+
   function impactCopy(impact) {
     if (!impact) return '';
     return t('impact.line', {
@@ -549,16 +574,21 @@
     $('impact-copy').textContent = copy;
   }
 
-  function targetFinalText(row) {
+  function targetFinalValue(row) {
     const displayPm = Core.targetDisplayPm25(row.finalPm25, row.targetMet);
     const digits = Core.targetPm25Digits(displayPm);
-    return `${I18n.fmtNumber(lang, displayPm, digits)} ${t('unit.pm')}, ${t(row.targetMet ? 'targetMet' : 'targetMissed')}`;
+    return `${I18n.fmtNumber(lang, displayPm, digits)} ${t('unit.pm')}`;
+  }
+
+  function targetFinalText(row) {
+    return `${targetFinalValue(row)}, ${t(row.targetMet ? 'targetMet' : 'targetMissed')}`;
   }
 
   function renderSummary(plan) {
     const s = plan.summary;
     $('m-cost').textContent = money(s.spent);
     $('m-cost-detail').textContent = costRangeCopy(s, plan.scenario.budget, 'summary.costRange');
+    $('m-remaining').textContent = remainderCopy(s, plan.scenario.budget);
     $('m-benefit').textContent = integer(Math.round(s.thresholdBenefit));
     $('m-benefit-detail').textContent = t('summary.exposureDetail', { pct: number1(s.exposureReductionPct) });
     $('m-coverage').textContent = `${number1(s.finalCoveragePct)}%`;
@@ -590,12 +620,15 @@
       category: t(`category.${plan.outdoor.key}`),
     };
     $('s-outdoor').textContent = t(Math.abs(inputPm - truncatedPm) > 1e-9 ? 'print.outdoorDetail' : 'print.outdoorSame', outdoorVars);
-    $('s-budget').textContent = t('print.budgetLine', {
-      spent: money(s.spent),
-      budget: money(plan.scenario.budget),
-      costCase: t(`cost.${plan.scenario.costCase}`),
-      rooms: integer(s.fundedRooms),
-    });
+    $('s-budget').textContent = [
+      t('print.budgetLine', {
+        spent: money(s.spent),
+        budget: money(plan.scenario.budget),
+        costCase: t(`cost.${plan.scenario.costCase}`),
+        rooms: integer(s.fundedRooms),
+      }),
+      printRemainder(s),
+    ].filter(Boolean).join(' ');
     const coverageStuck = Math.abs(s.finalCoveragePct - s.baselineCoveragePct) < 0.0001 && s.finalCoveragePct < 100;
     const coverageKey = s.totalStudentHours === 0 ? 'print.coverageLineNone' : (coverageStuck ? 'print.coverageLineStuck' : 'print.coverageLine');
     $('s-coverage').textContent = t(coverageKey, {
@@ -610,18 +643,23 @@
     const body = $('s-plan-body');
     body.textContent = '';
     const funded = s.rows.filter((row) => row.cost > 0).sort((a, b) => a.rank - b.rank);
+    if (funded.length > COMPACT_PLAN_ROWS) $('sheet').setAttribute('data-plan', 'compact');
+    else $('sheet').removeAttribute('data-plan');
     if (!funded.length) {
       clearAndAppendTextRow(body, 5, t('print.none'));
     } else {
       for (const row of funded) {
         const tr = document.createElement('tr');
         const detail = `${row.room.name} (${t('print.roomLine', { students: integer(row.room.students), hours: number1(row.room.occupiedHours) })})`;
-        const cells = [String(row.rank), detail, formatAction(row.action), money(row.cost), targetFinalText(row)];
+        const cells = [String(row.rank), detail, formatAction(row.action), money(row.cost)];
         for (const text of cells) {
           const td = document.createElement('td');
           td.textContent = text;
           tr.appendChild(td);
         }
+        const finalTd = document.createElement('td');
+        finalTd.append(targetFinalValue(row) + ',', document.createElement('br'), t(row.targetMet ? 'targetMet' : 'targetMissed'));
+        tr.appendChild(finalTd);
         body.appendChild(tr);
       }
     }
@@ -681,6 +719,7 @@
     if (valid) $('sheet').removeAttribute('data-invalid');
     else $('sheet').setAttribute('data-invalid', 'true');
     updateRoomValidation();
+    updateRoomLimit();
     if (!valid) {
       const statusText = t('status.invalid');
       $('status').textContent = statusText;
@@ -780,11 +819,17 @@
     });
     for (const input of document.querySelectorAll('input[name="preset"]')) {
       input.addEventListener('change', (event) => {
+        // Custom is a label for inputs that match no preset, so selecting it while a
+        // preset is still loaded restores the radio that describes the loaded scenario.
         if (event.target.value !== 'custom') applyPreset(event.target.value);
+        else syncPresetControls();
       });
     }
     $('add-room-btn').addEventListener('click', () => {
-      if (scenario.rooms.length >= Core.MAX_ROOMS) return;
+      if (scenario.rooms.length >= Core.MAX_ROOMS) {
+        announceRoomLimit();
+        return;
+      }
       const preset = Core.ROOM_TYPES.classroom;
       scenario.rooms.push({
         name: `Room ${scenario.rooms.length + 1}`,
@@ -848,6 +893,16 @@
     let resizeTimer = 0;
     window.addEventListener('beforeprint', flushScheduledRender);
     window.addEventListener('pagehide', flushScheduledRender);
+    window.addEventListener('hashchange', () => {
+      // A share link pasted into a tab that already shows the app changes only the
+      // fragment, so it is read back here instead of waiting for a reload.
+      const decoded = Core.decodeScenarioHash(location.hash);
+      if (!decoded.scenario && !decoded.lang) return;
+      if (decoded.lang) lang = decoded.lang;
+      if (decoded.scenario) scenario = decoded.scenario;
+      roomRowsKey = '';
+      renderNow({ syncControls: true });
+    });
     window.addEventListener('resize', () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {

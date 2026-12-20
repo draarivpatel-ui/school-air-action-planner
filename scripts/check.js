@@ -100,10 +100,15 @@ check('service worker precache list is complete and local', () => {
   return true;
 });
 
-check('runtime assets contain no external URL other than the SVG namespace constant', () => {
+// The social preview tags name the first-party page address and preview image by absolute
+// URL because link crawlers need one. The page itself never requests them.
+const SOCIAL_URL_TAGS = /<meta\s+(?:property="og:(?:image|url)"|name="twitter:image")\s+content="https:\/\/aariv\.xyz\/school-air-action-planner(?:\/[^"]*)?">/g;
+
+check('runtime assets contain no external URL beyond the SVG namespace and the first-party social preview address', () => {
   const allowed = new Set(['http://www.w3.org/2000/svg']);
   for (const rel of ['index.html', 'styles.css', 'sw.js', 'js/core.js', 'js/i18n.js', 'js/app.js']) {
-    for (const m of read(rel).matchAll(/https?:\/\/[^\s'")]+/g)) {
+    const source = rel === 'index.html' ? read(rel).replace(SOCIAL_URL_TAGS, '') : read(rel);
+    for (const m of source.matchAll(/https?:\/\/[^\s'")]+/g)) {
       if (!allowed.has(m[0])) throw new Error(`${rel}: ${m[0]}`);
     }
   }

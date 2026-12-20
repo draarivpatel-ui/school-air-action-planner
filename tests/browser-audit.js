@@ -321,7 +321,7 @@ async function layoutChecks(page, tag) {
   const overflow = await overflowState(page);
   check(`${tag}: zero horizontal overflow`, overflow.pass, `scrollWidth ${overflow.scrollWidth}, clientWidth ${overflow.clientWidth}; ${overflow.bad.join(', ')}`);
   const badTargets = await page.eval(`(() => { const bad = [];
-    for (const el of document.querySelectorAll('button, input, select, .seg > span')) {
+    for (const el of document.querySelectorAll('button, input, select, .seg > span, a.skip')) {
       if (!el.offsetParent) continue;
       const label = el.closest('label');
       const measured = label && label.contains(el) ? label : el;
@@ -330,6 +330,9 @@ async function layoutChecks(page, tag) {
     }
     return bad; })()`);
   check(`${tag}: every interactive control has a 44 px effective touch target`, badTargets.length === 0, badTargets.slice(0, 4).join(', '));
+  const skipSize = await page.eval(`(() => { const el = document.querySelector('.skip'); el.focus(); const r = el.getBoundingClientRect();
+    const size = { w: Math.round(r.width), h: Math.round(r.height) }; el.blur(); return size; })()`);
+  check(`${tag}: the skip link itself is a 44 px target`, skipSize.w >= 44 && skipSize.h >= 44, `${skipSize.w}x${skipSize.h}`);
   const unnamed = await page.eval(`(() => { const bad = [];
     for (const el of document.querySelectorAll('button, input, select')) {
       const name = el.getAttribute('aria-label') || (el.labels && el.labels.length && [...el.labels].map((x) => x.textContent.trim()).join(' ')) || el.textContent.trim();
@@ -355,6 +358,7 @@ async function auditDesktop(cdp, base) {
   check('desktop: eight demonstration rooms render', await page.eval("document.querySelectorAll('#rooms-body tr').length === 8"));
   check('desktop: wildfire demo computes without needing a click', await page.eval("document.getElementById('m-cost').textContent.includes('1,320') && document.getElementById('m-rooms').textContent.trim() === '3'"));
   check('desktop: outdoor AQI is the verified 224 Very Unhealthy result', await page.eval("document.getElementById('aqi-value').textContent === '224' && document.getElementById('aqi-cat').textContent === 'Very Unhealthy'"));
+  check('desktop: the unspent remainder names the remainder and the budget on screen and in print', await page.eval("document.getElementById('m-remaining').textContent === '$180 of the $1,500 budget is unspent after this plan.' && document.getElementById('s-budget').textContent === '$1,320 of $1,500 planned in the Middle estimate cost case across 3 rooms. $180 unspent.'"));
   await layoutChecks(page, 'desktop');
   check('desktop: allocation chart has accessible vector content', await page.eval("!!document.querySelector('#allocation-chart svg title') && !!document.querySelector('#allocation-chart svg desc') && document.querySelectorAll('#allocation-chart rect').length >= 8"));
   check('desktop: every allocation-chart label stays inside its SVG viewBox', await page.eval(`(() => { const svg = document.querySelector('#allocation-chart svg'); if (!svg) return false;
@@ -393,6 +397,7 @@ async function auditDesktop(cdp, base) {
   check('desktop: Spanish switch renders Spanish interface text', await page.eval("document.documentElement.lang === 'es' && document.getElementById('rooms-heading').textContent.includes('Inventario')"));
   check('desktop: Spanish switch keeps the same computed wildfire plan', await page.eval("document.getElementById('m-cost').textContent.includes('1,320') && document.getElementById('m-rooms').textContent.trim() === '3'"));
   check('desktop: live proof text is localized rather than left in English', await page.eval("document.getElementById('judge-proof-text').textContent.includes('Prueba en vivo')"));
+  check('desktop: the unspent remainder sentence is translated', await page.eval("document.getElementById('m-remaining').textContent === 'Quedan $180 del presupuesto de $1,500 sin gastar después de este plan.' && document.getElementById('s-budget').textContent === '$1,320 de $1,500 planificados en el caso de costo Estimación media en 3 salones. Quedan $180 sin gastar.'"));
   const pdfEs = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
   writeFileSync(join(OUT, 'action-sheet-es.pdf'), Buffer.from(pdfEs.data, 'base64'));
   const pdfTextEs = Buffer.from(pdfEs.data, 'base64').toString('latin1');
@@ -416,6 +421,12 @@ async function auditDesktop(cdp, base) {
   await page.setInput('#budget-input', '5000');
   await waitForAppCompute(page);
   check('desktop: raising the budget to 5000 recomputes a larger portfolio', await page.eval("document.getElementById('m-cost').textContent.includes('4,840') && document.getElementById('m-rooms').textContent.trim() === '7'"));
+  check('desktop: the unspent remainder follows the budget', await page.eval("document.getElementById('m-remaining').textContent === '$160 of the $5,000 budget is unspent after this plan.'"));
+  await page.setInput('#budget-input', '4840');
+  await waitForAppCompute(page);
+  check('desktop: a fully spent budget says so instead of showing a zero remainder', await page.eval("document.getElementById('m-cost').textContent.includes('4,840') && document.getElementById('m-remaining').textContent === 'This plan allocates the whole $4,840 budget.'"));
+  await page.setInput('#budget-input', '5000');
+  await waitForAppCompute(page);
   check('desktop: editing a preset scenario selects the Custom preset', await page.eval("document.querySelector('input[name=\"preset\"][value=\"custom\"]').checked && !document.querySelector('input[name=\"preset\"][value=\"wildfire\"]').checked"));
   check('desktop: ranked purchase table has funded rows', await page.eval("document.querySelectorAll('#plan-body tr').length >= 5 && document.getElementById('plan-body').textContent.includes('Portable classroom')"));
   check('desktop: ROI comparison names MERV and commercial HEPA', await page.eval("document.getElementById('roi-list').textContent.includes('MERV 13') && document.getElementById('roi-list').textContent.includes('HEPA')"));
@@ -437,6 +448,9 @@ async function auditDesktop(cdp, base) {
   await waitForAppCompute(page);
   await page.setInput('#pm-number', '148.6');
   await waitForAppCompute(page);
+  await page.click('input[name="preset"][value="custom"]');
+  await waitForAppCompute(page);
+  check('desktop: selecting Custom while a preset is loaded restores that preset instead of mislabeling the scenario', await page.eval(`(() => { const picked = document.querySelector('input[name="preset"]:checked'); return !!picked && picked.value === 'wildfire' && document.getElementById('pm-number').value === '148.6'; })()`));
   check('desktop: restoring valid preset values selects Wildfire even when PM2.5 is typed', await page.eval("document.querySelector('input[name=\"preset\"][value=\"wildfire\"]').checked"));
 
   const areaInput = '#rooms-body tr:first-child input[data-room-field="areaSqFt"]';
@@ -458,6 +472,16 @@ async function auditDesktop(cdp, base) {
   await waitForAppCompute(page);
   check('desktop: remove room returns the inventory to eight rows', await page.eval("document.querySelectorAll('#rooms-body tr').length === 8"));
   check('desktop: remove room moves keyboard focus to the remove button now at the same row', await page.eval("document.activeElement && document.activeElement.matches('[data-remove-index=\"0\"]')"));
+
+  for (let attempt = 0; attempt < 4; attempt += 1) await page.click('#add-room-btn');
+  await waitForAppCompute(page);
+  check('desktop: the inventory states its twelve-room limit when the twelfth room is added', await page.eval(`(() => { const note = document.getElementById('rooms-limit'); return document.querySelectorAll('#rooms-body tr').length === 12 && !note.hidden && note.textContent === 'The inventory holds the maximum of 12 rooms. Remove a room before adding another.' && document.getElementById('rooms-heading').nextElementSibling.textContent.includes('Up to 12 rooms'); })()`));
+  await page.click('#add-room-btn');
+  await waitForAppCompute(page);
+  check('desktop: adding a thirteenth room is refused with feedback rather than silently ignored', await page.eval("document.querySelectorAll('#rooms-body tr').length === 12 && !!document.activeElement && document.activeElement.id === 'rooms-limit'"));
+  await page.click('#rooms-body tr:first-child [data-remove-index]');
+  await waitForAppCompute(page);
+  check('desktop: removing a room below the limit clears the limit notice', await page.eval("document.querySelectorAll('#rooms-body tr').length === 11 && document.getElementById('rooms-limit').hidden"));
 
   await page.setInput('#pm-number', '');
   await waitForAppCompute(page);
@@ -500,30 +524,51 @@ async function auditDesktop(cdp, base) {
   check('desktop: CSV export uses the expected download name', await page.eval("window.__csvName === 'school-air-budget-plan.csv'"));
   check('desktop: CSV export click produces no page error', page.errors.length === 0, page.errors.join(' | '));
 
+  const pasted = Core.encodeScenarioHash(twelveRoomScenario({ longNames: true, allowBoxKits: true, budget: 6000, outdoorPm25: 148.6 }), 'es');
+  await page.eval(`(() => { location.hash = ${JSON.stringify(pasted)}; })()`);
+  await waitForAppCompute(page);
+  check('desktop: a share link pasted into the open tab is applied without a reload', await page.eval("document.documentElement.lang === 'es' && document.querySelectorAll('#rooms-body tr').length === 12 && document.getElementById('budget-input').value === '6000' && document.getElementById('box-toggle').checked && document.getElementById('m-rooms').textContent.trim() === '12'"));
+  check('desktop: an unreadable or empty fragment leaves the loaded scenario alone', await page.eval(`(async () => { const before = document.getElementById('budget-input').value; location.hash = '#scenario=%7Bbroken'; await new Promise((r) => setTimeout(r, 400)); return document.getElementById('budget-input').value === before && document.querySelectorAll('#rooms-body tr').length === 12; })()`));
+
   check('desktop: zero console and page errors', page.errors.length === 0, page.errors.join(' | '));
   const foreign = page.requests.filter((u) => !u.startsWith(new URL(base).origin) && !u.startsWith('data:') && !u.startsWith('blob:'));
   check('desktop: zero requests leave the local origin', foreign.length === 0, foreign.slice(0, 3).join(', '));
   await closePage(cdp, handle);
 }
 
-async function auditLargePrint(cdp, base) {
-  const handle = await openPage(cdp);
-  const { page } = handle;
-  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+const PRINT_WIDTH = 720;   // US Letter width minus the half-inch page margins, in CSS pixels
+const PRINT_HEIGHT = 960;  // US Letter height minus the half-inch page margins, in CSS pixels
+
+// Twelve-room scenarios for the print cases. `longNames` gives every room a 70 character
+// name made of words, `unbreakable` a single 70 character word that cannot wrap at a space.
+const LONG_NAME_WORDS = ['Building', 'B', 'wing', 'second', 'floor', 'portable', 'classroom', 'science', 'lab', 'annex', 'north', 'east', 'room'];
+function longRoomName(seed, unbreakable) {
+  if (unbreakable) return 'ABCDEFGHIJKLMNOP'.repeat(5).slice(0, 70);
+  let text = '';
+  let i = seed % LONG_NAME_WORDS.length;
+  while (text.length < 70) {
+    text += (text ? ' ' : '') + LONG_NAME_WORDS[i % LONG_NAME_WORDS.length];
+    i += 1;
+  }
+  return text.slice(0, 70).trimEnd();
+}
+
+function twelveRoomScenario({ longNames = false, unbreakable = false, allowBoxKits = false, budget = Core.MAX_BUDGET, outdoorPm25 = 38.2 } = {}) {
   const scenario = Core.defaultScenario();
-  scenario.outdoorPm25 = 38.2;
-  scenario.budget = Core.MAX_BUDGET;
+  scenario.outdoorPm25 = outdoorPm25;
+  scenario.budget = budget;
+  scenario.allowBoxKits = allowBoxKits;
   const extras = [
-    { name: 'Music room', type: 'music' },
-    { name: 'Science classroom', type: 'classroom' },
-    { name: 'Front office', type: 'office' },
-    { name: 'Portable classroom C', type: 'portable' },
+    ['Music room', 'music'],
+    ['Science classroom', 'classroom'],
+    ['Front office', 'office'],
+    ['Portable classroom C', 'portable'],
   ];
-  for (const extra of extras) {
-    const preset = Core.ROOM_TYPES[extra.type];
+  for (const [name, type] of extras) {
+    const preset = Core.ROOM_TYPES[type];
     scenario.rooms.push({
-      name: extra.name,
-      type: extra.type,
+      name,
+      type,
       areaSqFt: preset.areaSqFt,
       ceilingFt: preset.ceilingFt,
       students: preset.students,
@@ -531,18 +576,71 @@ async function auditLargePrint(cdp, base) {
       filtration: 'merv8',
     });
   }
-  const hash = Core.encodeScenarioHash(scenario, 'en');
-  await page.load(`${base}index.html?largeprint=1#${hash}`);
-  await waitForAppCompute(page);
-  check('large print: twelve-room shared scenario renders twelve rows', await page.eval("document.querySelectorAll('#rooms-body tr').length === 12"));
-  check('large print: every twelve-room row receives funding at the maximum budget', await page.eval("document.getElementById('m-rooms').textContent.trim() === '12'"));
-  const pdf = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
-  writeFileSync(join(OUT, 'action-sheet-12room-en.pdf'), Buffer.from(pdf.data, 'base64'));
-  const text = Buffer.from(pdf.data, 'base64').toString('latin1');
-  const pages = (text.match(/\/Type\s*\/Page[^s]/g) || []).length;
-  check('large print: twelve funded rows still render to one printable US Letter page', pages === 1, `${pages} pages`);
-  check('large print: zero console and page errors', page.errors.length === 0, page.errors.join(' | '));
-  await closePage(cdp, handle);
+  if (longNames || unbreakable) scenario.rooms.forEach((room, index) => { room.name = longRoomName(index * 3 + 1, unbreakable); });
+  return scenario;
+}
+
+// Lays the hidden proposal out at print width in print media and measures it. The real PDF
+// remains the page-count proof; this shows how much of the printable height the sheet uses.
+async function printSheetMetrics(page) {
+  await page.send('Emulation.setDeviceMetricsOverride', { width: PRINT_WIDTH, height: PRINT_HEIGHT, deviceScaleFactor: 1, mobile: false });
+  await page.send('Emulation.setEmulatedMedia', { media: 'print' });
+  const metrics = await page.eval(`(() => {
+    const sheet = document.getElementById('sheet');
+    const table = sheet.querySelector('.sheet-table');
+    const rect = (el) => el.getBoundingClientRect();
+    return {
+      height: Math.round(rect(sheet).height),
+      width: Math.round(rect(sheet).width),
+      tableRight: Math.round(rect(table).right),
+      sheetRight: Math.round(rect(sheet).right),
+      // Cells whose text is wider than the cell, which is how an unwrappable room name
+      // would spill across its neighbours now that the column widths are fixed.
+      overflowingCells: [...table.querySelectorAll('th, td')].filter((cell) => cell.scrollWidth > cell.clientWidth + 1).length,
+      plan: sheet.dataset.plan || 'standard',
+      boundaries: [...sheet.querySelectorAll('#s-boundaries li')].map((li) => li.textContent.trim()),
+      footer: [...sheet.querySelectorAll('footer p')].map((p) => p.textContent.trim()),
+    };
+  })()`);
+  await page.send('Emulation.setEmulatedMedia', { media: '' });
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  return metrics;
+}
+
+async function auditLargePrint(cdp, base) {
+  const stress = { longNames: true, allowBoxKits: true, budget: 6000, outdoorPm25: 148.6 };
+  const cases = [
+    { label: 'ordinary room names, English', file: 'action-sheet-12room-en.pdf', lang: 'en', options: {} },
+    { label: '70 character room names and box-fan kits, English', file: 'action-sheet-12room-stress-en.pdf', lang: 'en', options: stress },
+    { label: '70 character room names and box-fan kits, Spanish', file: 'action-sheet-12room-es.pdf', lang: 'es', options: stress },
+    { label: 'unbreakable room names, Spanish', file: 'action-sheet-12room-unbreakable-es.pdf', lang: 'es', options: { unbreakable: true, allowBoxKits: true, outdoorPm25: 148.6 } },
+  ];
+  for (const printCase of cases) {
+    const handle = await openPage(cdp);
+    const { page } = handle;
+    const tag = 'large print';
+    const label = printCase.label;
+    try {
+      await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+      await page.load(`${base}index.html?largeprint=1#${Core.encodeScenarioHash(twelveRoomScenario(printCase.options), printCase.lang)}`);
+      await waitForAppCompute(page);
+      check(`${tag}: twelve rooms are funded (${label})`, await page.eval("document.querySelectorAll('#rooms-body tr').length === 12 && document.getElementById('m-rooms').textContent.trim() === '12'"));
+      const metrics = await printSheetMetrics(page);
+      check(`${tag}: the compact sheet is selected and no cell text spills out of its column (${label})`, metrics.plan === 'compact' && metrics.tableRight <= metrics.sheetRight + 1 && metrics.overflowingCells === 0, `sheet ${metrics.plan}, table right ${metrics.tableRight} of ${metrics.sheetRight}, ${metrics.overflowingCells} overflowing cells`);
+      check(`${tag}: scope and safety boundaries and the footer note are on the sheet (${label})`, metrics.boundaries.length === 4 && metrics.boundaries.every((text) => text.length > 30) && metrics.footer.length === 2 && metrics.footer.every((text) => text.length > 20));
+      if (!printCase.options.unbreakable) {
+        check(`${tag}: the sheet leaves at least six percent of the printable height free (${label})`, metrics.height <= PRINT_HEIGHT * 0.94, `${metrics.height}px of ${PRINT_HEIGHT}px`);
+      }
+      const pdf = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
+      writeFileSync(join(OUT, printCase.file), Buffer.from(pdf.data, 'base64'));
+      const text = Buffer.from(pdf.data, 'base64').toString('latin1');
+      const pages = (text.match(/\/Type\s*\/Page[^s]/g) || []).length;
+      check(`${tag}: twelve funded rows print on one US Letter page (${label})`, pages === 1, `${pages} pages`);
+      check(`${tag}: zero console and page errors (${label})`, page.errors.length === 0, page.errors.join(' | '));
+    } finally {
+      await closePage(cdp, handle);
+    }
+  }
 }
 
 async function auditTargetRounding(cdp, base) {
@@ -632,7 +730,7 @@ function copyArtifacts() {
   if (!UPDATE_ARTIFACTS) return;
   const dest = join(ROOT, 'docs', 'evidence');
   mkdirSync(dest, { recursive: true });
-  for (const file of ['desktop-en-demo.png', 'desktop-es-demo.png', 'mobile-en-top.png', 'mobile-en-results.png', 'action-sheet-en.pdf', 'action-sheet-es.pdf', 'action-sheet-12room-en.pdf']) {
+  for (const file of ['desktop-en-demo.png', 'desktop-es-demo.png', 'mobile-en-top.png', 'mobile-en-results.png', 'action-sheet-en.pdf', 'action-sheet-es.pdf', 'action-sheet-12room-en.pdf', 'action-sheet-12room-es.pdf']) {
     const src = join(OUT, file);
     if (existsSync(src)) copyFileSync(src, join(dest, file));
   }

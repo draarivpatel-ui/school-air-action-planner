@@ -66,7 +66,7 @@ button:disabled { opacity: 0.48; cursor: not-allowed; }
   overflow: hidden !important; clip: rect(0 0 0 0) !important; white-space: nowrap !important; border: 0 !important;
 }
 
-.skip { position: absolute; left: 8px; top: -70px; background: var(--ink); color: var(--paper); padding: 10px 14px; border-radius: 7px; z-index: 10; }
+.skip { position: absolute; left: 8px; top: -70px; display: inline-flex; align-items: center; min-height: 44px; background: var(--ink); color: var(--paper); padding: 10px 14px; border-radius: 7px; z-index: 10; }
 .skip:focus { top: 8px; }
 
 .app { width: min(100%, 1380px); margin: 0 auto; padding: 24px 32px 42px; }
@@ -293,12 +293,35 @@ tbody tr:last-child td { border-bottom: 0; }
   .sheet p { margin: 2.5px 0; }
   .sheet-head > p { flex: 0 0 2.15in; font-size: 8.5pt; color: #333; text-align: right; }
   .sheet section { margin-top: 6px; break-inside: avoid; }
-  .sheet-table { width: 100%; border-collapse: collapse; margin-top: 3px; font-size: 8.2pt; }
-  .sheet-table th, .sheet-table td { padding: 3px 4px; border-bottom: 0.6pt solid #888; vertical-align: top; }
-  .sheet-table th { background: #eee; text-align: left; }
+  /* Fixed proportions keep the columns stable whatever a room name or funded action
+     contains, so a long name wraps inside its cell instead of widening the table past
+     the page. */
+  .sheet-table { width: 100%; border-collapse: collapse; margin-top: 3px; font-size: 8.2pt; table-layout: fixed; }
+  .sheet-table th, .sheet-table td { padding: 3px; border-bottom: 0.6pt solid #888; vertical-align: top; overflow-wrap: anywhere; }
+  /* Print headers take the table's own text size: the screen header size is wider than
+     these fixed columns and would spill or break a word mid-way. */
+  .sheet-table th { background: #eee; text-align: left; font-size: 1em; white-space: normal; }
+  .sheet-table th:nth-child(1) { width: 6.5%; }
+  .sheet-table th:nth-child(2) { width: 41.5%; }
+  .sheet-table th:nth-child(3) { width: 26%; }
+  .sheet-table th:nth-child(4) { width: 8%; }
+  .sheet-table th:nth-child(5) { width: 18%; }
   .sheet-table td:nth-child(1), .sheet-table td:nth-child(4), .sheet-table td:nth-child(5), .sheet-table th:nth-child(1), .sheet-table th:nth-child(4), .sheet-table th:nth-child(5) { text-align: right; }
   .sheet-columns { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
   .sheet ul { margin: 2px 0 0; padding-left: 1.1rem; }
   .sheet li { margin: 2px 0; }
-  .sheet footer { margin-top: 7px; padding-top: 5px; border-top: 1pt solid #111; font-size: 8.2pt; display: flex; justify-content: space-between; gap: 14px; }
+  .sheet footer { margin-top: 7px; padding-top: 5px; border-top: 1pt solid #111; font-size: 8.2pt; display: flex; justify-content: space-between; gap: 14px; break-inside: avoid; }
+
+  /* Compact sheet for a plan that funds more than four rooms, so twelve rooms still
+     print on one page with the method, the boundaries and the footer. */
+  .sheet[data-plan="compact"] { font-size: 8.5pt; line-height: 1.22; }
+  .sheet[data-plan="compact"] .sheet-head { padding-bottom: 5px; margin-bottom: 6px; }
+  .sheet[data-plan="compact"] h1 { font-size: 16pt; }
+  .sheet[data-plan="compact"] h2 { margin: 5px 0 2px; }
+  .sheet[data-plan="compact"] p { margin: 1.5px 0; }
+  .sheet[data-plan="compact"] section { margin-top: 4px; }
+  .sheet[data-plan="compact"] .sheet-table { font-size: 7.5pt; line-height: 1.16; }
+  .sheet[data-plan="compact"] .sheet-table th, .sheet[data-plan="compact"] .sheet-table td { padding: 2px 3px; }
+  .sheet[data-plan="compact"] li { margin: 1px 0; }
+  .sheet[data-plan="compact"] footer { margin-top: 5px; padding-top: 4px; font-size: 7.6pt; }
 }

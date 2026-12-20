@@ -6,6 +6,19 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'none'; connect-src 'none'; media-src 'none'; manifest-src 'none'; worker-src 'self'; child-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Allocate a school clean-air grant across rooms with transparent HVAC, MERV and portable HEPA planning math. Offline and no login.">
+<meta property="og:title" content="School Air Action Planner">
+<meta property="og:description" content="Allocate a school clean-air grant across rooms with transparent HVAC, MERV and portable HEPA planning math. Offline and no login.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://aariv.xyz/school-air-action-planner/">
+<meta property="og:image" content="https://aariv.xyz/school-air-action-planner/docs/og-preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="School Air Action Planner: from an outdoor PM2.5 value to a ranked clean-air funding plan for a school campus.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="School Air Action Planner">
+<meta name="twitter:description" content="Allocate a school clean-air grant across rooms with transparent HVAC, MERV and portable HEPA planning math. Offline and no login.">
+<meta name="twitter:image" content="https://aariv.xyz/school-air-action-planner/docs/og-preview.png">
+<meta name="twitter:image:alt" content="School Air Action Planner: from an outdoor PM2.5 value to a ranked clean-air funding plan for a school campus.">
 <title>School Air Action Planner</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="styles.css">
@@ -99,7 +112,8 @@
         <div class="section-head">
           <div>
             <h2 id="rooms-heading" data-i18n="rooms.heading">Campus room inventory</h2>
-            <p class="help" data-i18n="rooms.help">Edit the demonstration inventory or add rows for another wing. Values are planning inputs, not measurements from a real school.</p>
+            <p class="help" data-i18n="rooms.help">Edit the demonstration inventory or add rows for another wing. Up to 12 rooms can be entered. Values are planning inputs, not measurements from a real school.</p>
+            <p class="pm-error" id="rooms-limit" role="alert" tabindex="-1" hidden data-i18n="rooms.limit">The inventory holds the maximum of 12 rooms. Remove a room before adding another.</p>
           </div>
           <button type="button" class="secondary" id="add-room-btn" data-i18n="rooms.add">Add room</button>
         </div>
@@ -136,6 +150,7 @@
             <section class="metric card">
               <h3 data-i18n="summary.spent">Planned first-year cost</h3>
               <strong id="m-cost">$0</strong>
+              <span id="m-remaining"></span>
               <span id="m-cost-detail"></span>
             </section>
             <section class="metric card">

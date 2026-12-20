@@ -11,9 +11,9 @@ It is built for the budget question a nurse, teacher, PTA member, coach or facil
 1. **Allocates a school-wide budget.** Eight demonstration rooms are included: classrooms, portable classrooms, a nurse office, library, cafeteria and gym. Room type, size, ceiling height, students, occupied hours and existing filtration are editable. Up to 12 rooms can be entered.
 2. **Compares realistic interventions.** The action menu includes MERV 13 filter upgrades where mechanical filtration exists, one to four commercial portable HEPA units per room, and optional box-fan filter kits. Box-fan kits are off by default because some districts do not allow them.
 3. **Optimizes exactly.** For each room the planner evaluates a finite menu of action packages. It then solves the resulting multiple-choice knapsack problem exactly in whole dollars with dynamic programming. The objective is the largest reduction in unweighted student-hours of exposure above the 9.0 µg/m³ Good threshold. It does not rank medical sensitivity, so nurse-office and high-risk occupancy decisions still need local review.
-4. **Explains the return on each dollar.** The results show the ranked purchase plan, cost, modeled final PM2.5, exposure benefit and ROI per `$1,000`, plus the best single additions if more funding arrives.
+4. **Explains the return on each dollar.** The results show the ranked purchase plan, cost, modeled final PM2.5, exposure benefit and ROI per `$1,000`, plus the best single additions if more funding arrives. The cost card and the printed proposal also state what the plan leaves unspent, for example `$180` of the `$1,500` demonstration budget.
 5. **Shows target coverage.** It reports the share of student-hours modeled at or below 9.0 µg/m³ before and after funding, and the estimated cost to reach that target everywhere when it is possible within the modeled equipment limits.
-6. **Exports the decision.** One click downloads a CSV with formula-injection escaping. Another opens a one-page US Letter budget proposal for a PTA, principal, school board or facilities conversation.
+6. **Exports the decision.** One click downloads a CSV with formula-injection escaping. Another opens a one-page US Letter budget proposal for a PTA, principal, school board or facilities conversation. A plan that funds more than four rooms prints on a compact sheet, so the twelve-room maximum stays on one page in English and Spanish.
 7. **Works in English and Spanish.** Interface text, results and the print proposal switch languages together. The CSV keeps stable machine-readable English headers, includes scenario metadata and a UTF-8 BOM for spreadsheet compatibility, and uses formula-injection escaping. Room names are user data and stay as entered.
 
 ## Quick start
@@ -33,7 +33,7 @@ The same server command is available as `npm start`. Static hosting needs no gen
 
 ## Try the judge demo
 
-The page opens on the wildfire smoke demonstration: outdoor PM2.5 148.6 µg/m³ and a `$1,500` middle-case first-year budget. In the verified model run it allocates `$1,320` across three rooms, chooses three commercial HEPA units and reports a 26,715 point reduction in the threshold-weighted exposure index. The AQI readout is 224, Very Unhealthy, under the EPA 2024 PM2.5 breakpoints.
+The page opens on the wildfire smoke demonstration: outdoor PM2.5 148.6 µg/m³ and a `$1,500` middle-case first-year budget. In the verified model run it allocates `$1,320` of that budget across three rooms, chooses three commercial HEPA units and reports a 26,715 point reduction in the threshold-weighted exposure index. It leaves `$180` unspent because every remaining useful addition costs more than that. The AQI readout is 224, Very Unhealthy, under the EPA 2024 PM2.5 breakpoints.
 
 Useful comparison cases:
 
@@ -91,6 +91,7 @@ AI coding assistants helped design, implement and test this prototype as an expl
 ## Privacy and offline behavior
 
 - No fonts, CDNs, analytics, cookies, login, server calls or external runtime URLs.
+- The social preview tags name the first-party page address and `docs/og-preview.png` by absolute URL because link crawlers need one. The page itself never requests them, and the checkers allow exactly those three tags and no other address.
 - A strict Content-Security-Policy meta tag uses `default-src 'none'`, same-origin classic scripts and styles, `connect-src 'none'` and `worker-src 'self'`.
 - All dynamic text is written with `textContent` or SVG text nodes. There is no `innerHTML`, HTML parser injection, `eval` or remote executable content.
 - localStorage holds only the language and scenario values. The URL hash can reproduce a scenario locally.
@@ -110,10 +111,13 @@ AI coding assistants helped design, implement and test this prototype as an expl
 | `tests/core.test.js` | Model, optimizer, state and scenario tests |
 | `tests/csv.test.js` | CSV escaping and determinism tests |
 | `tests/i18n.test.js` | Translation completeness tests |
+| `tests/social-preview.test.js` | Social preview tag, image and generator tests |
 | `tests/static.test.js` | CSP, offline, accessibility, privacy and formatting tests |
 | `tests/browser-audit.js` | Headless Chromium desktop, mobile, file, print and offline audit |
 | `scripts/check.js` | Dependency-free project consistency checker |
+| `scripts/og-preview.js` | Renders the social preview image from the live default plan with headless Chrome (`node scripts/og-preview.js`) |
 | `scripts/run-tests.js` | Test runner wrapper that verifies the README test count against the live run |
+| `docs/og-preview.png` | 1200 by 630 social preview image named by the Open Graph and Twitter tags |
 | `docs/evidence/` | Regenerated desktop, mobile and printable-proposal evidence |
 
 ## Verification
@@ -124,11 +128,11 @@ npm run check
 node tests/browser-audit.js
 ```
 
-**Node tests: 142 of 142 pass.** They cover EPA category edges, truncation, hostile input validation, hand-derived room physics, MERV availability, optional box-fan packages, brute-force agreement across deterministic optimizer fuzz cases, zero and clean-air edge cases, demonstration portfolios, determinism, invalid-input withholding, hostile room names, invisible and bidirectional character stripping, state hash round trips, cost cases, CSV formula-injection escaping, CRLF output, just-missed target rounding, translation parity, CSP rules, external URL bans, classic `file://` script loading, service-worker inventory, HTML safety, labels, touch-target CSS, contrast tokens, print rules, honesty labels, dash scanning and private-path scanning.
+**Node tests: 160 of 160 pass.** They cover EPA category edges, truncation, hostile input validation, hand-derived room physics, MERV availability, optional box-fan packages, brute-force agreement across deterministic optimizer fuzz cases, zero and clean-air edge cases, demonstration portfolios, determinism, invalid-input withholding, hostile room names, invisible and bidirectional character stripping, state hash round trips, cost cases, CSV formula-injection escaping, CRLF output, just-missed target rounding, the unspent remainder, the twelve-room limit, print column proportions and header wrapping, the compact sheet rule, share-link hash handling, the skip link target, social preview tags and image, translation parity, CSP rules, external URL bans with one narrow first-party social preview allowance, classic `file://` script loading, service-worker inventory, HTML safety, labels, touch-target CSS, contrast tokens, print rules, honesty labels, dash scanning and private-path scanning.
 
-**Browser audit: 74 of 74 checks pass** in throwaway headless Chromium profiles at 1280 by 800 and 390 by 844. It verifies the demo allocation, EPA 224 Very Unhealthy result, zero horizontal overflow, 44 px effective touch targets, accessible names, SVG label bounds, inventory input visibility, the visible filter column next to room type, real button clicks, skip-link focus movement, PM number and slider synchronization, preset deselection, reset and typed-value handling, budget recomputation, ranked purchases, ROI, first-unit and added-unit funding wording, room-input validation and writeback, add/remove-room behavior, same-row keyboard focus retention, invalid-input export blocking, moderate-smoke target coverage, target-boundary display precision, distinct raw and threshold CSV metric names, real CSV Blob bytes including the UTF-8 BOM and scenario metadata, one-page English and Spanish print PDFs, a one-page twelve-room print stress case, zero console and page errors, zero foreign requests, phone layout, direct `file://` loading, service-worker registration and offline recomputation from the cache.
+**Browser audit: 105 of 105 checks pass** in throwaway headless Chromium profiles at 1280 by 800 and 390 by 844. It verifies the demo allocation, EPA 224 Very Unhealthy result, zero horizontal overflow, 44 px effective touch targets including the skip link, accessible names, SVG label bounds, inventory input visibility, the visible filter column next to room type, real button clicks, skip-link focus movement, PM number and slider synchronization, preset deselection, the Custom preset staying in step with the loaded scenario, reset and typed-value handling, budget recomputation, the unspent remainder on screen and in print in both languages, ranked purchases, ROI, first-unit and added-unit funding wording, room-input validation and writeback, add/remove-room behavior, the twelve-room limit notice and the feedback for a refused add, same-row keyboard focus retention, invalid-input export blocking, moderate-smoke target coverage, target-boundary display precision, distinct raw and threshold CSV metric names, real CSV Blob bytes including the UTF-8 BOM and scenario metadata, a share link pasted into an open tab, one-page English and Spanish print PDFs, one-page twelve-room print cases in English and Spanish with 70 character room names and box-fan kits enabled, an unbreakable room-name case, a check that no print cell text spills out of its column and that these sheets keep at least six percent of the printable height free, zero console and page errors, zero foreign requests, phone layout, direct `file://` loading, service-worker registration and offline recomputation from the cache.
 
-Sample output: [English budget proposal](docs/evidence/action-sheet-en.pdf), [Spanish budget proposal](docs/evidence/action-sheet-es.pdf), [twelve-room budget proposal](docs/evidence/action-sheet-12room-en.pdf), [mobile results](docs/evidence/mobile-en-results.png).
+Sample output: [English budget proposal](docs/evidence/action-sheet-en.pdf), [Spanish budget proposal](docs/evidence/action-sheet-es.pdf), [twelve-room budget proposal](docs/evidence/action-sheet-12room-en.pdf), [twelve-room Spanish budget proposal with long room names and box-fan kits](docs/evidence/action-sheet-12room-es.pdf), [mobile results](docs/evidence/mobile-en-results.png).
 
 ## License
 

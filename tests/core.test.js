@@ -410,3 +410,32 @@ test('browser persistence serializer is exported and preserves the full scenario
   assert.equal(serialized.rooms[0].filtration, 'none');
   assert.deepEqual(Object.keys(serialized).sort(), ['allowBoxKits', 'budget', 'costCase', 'outdoorPm25', 'rooms']);
 });
+
+test('the summary reports the unspent remainder and never a negative one', () => {
+  const run = (budget) => {
+    const scenario = Core.defaultScenario();
+    scenario.budget = budget;
+    return Core.planCampus(scenario);
+  };
+  const demo = run(1500);
+  assert.equal(demo.summary.spent, 1320);
+  assert.equal(demo.summary.remaining, 180);
+  assert.equal(run(1320).summary.remaining, 0, 'a budget the plan spends exactly leaves nothing');
+  assert.equal(run(0).summary.remaining, 0);
+  const large = run(100000);
+  assert.equal(large.summary.remaining, 100000 - large.summary.spent);
+  for (let budget = 0; budget <= 5000; budget += 137) {
+    const plan = run(budget);
+    assert.ok(plan.summary.spent <= budget, `spent ${plan.summary.spent} within budget ${budget}`);
+    assert.equal(plan.summary.remaining, budget - plan.summary.spent);
+  }
+});
+
+test('the room inventory limit is twelve and a longer shared scenario is cut to it', () => {
+  assert.equal(Core.MAX_ROOMS, 12);
+  const scenario = Core.defaultScenario();
+  while (scenario.rooms.length < 20) scenario.rooms.push({ ...scenario.rooms[0], name: `Extra ${scenario.rooms.length + 1}` });
+  const plan = Core.planCampus(scenario);
+  assert.equal(plan.scenario.rooms.length, 12);
+  assert.equal(plan.summary.rows.length, 12);
+});
