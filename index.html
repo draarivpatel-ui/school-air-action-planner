@@ -3,29 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'none'; connect-src 'none'; media-src 'none'; manifest-src 'none'; worker-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'none'; connect-src 'none'; media-src 'none'; manifest-src 'none'; worker-src 'self'; child-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="Turn an outdoor PM2.5 reading into a school recess decision, a modeled classroom air cleaning plan and a budget. Offline, no login.">
-<meta property="og:title" content="School Air Action Planner">
-<meta property="og:description" content="Turn an outdoor PM2.5 reading into a school recess decision, a modeled classroom air cleaning plan and a budget. Offline, no login.">
-<meta property="og:type" content="website">
-<meta property="og:url" content="https://aariv.xyz/school-air-action-planner/">
-<meta property="og:image" content="https://aariv.xyz/school-air-action-planner/docs/og-preview.png">
-<meta property="og:image:width" content="1200">
-<meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="School Air Action Planner: from a PM2.5 reading to a recess decision, a classroom air cleaning plan and a budget.">
-<meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="School Air Action Planner">
-<meta name="twitter:description" content="Turn an outdoor PM2.5 reading into a school recess decision, a modeled classroom air cleaning plan and a budget. Offline, no login.">
-<meta name="twitter:image" content="https://aariv.xyz/school-air-action-planner/docs/og-preview.png">
-<meta name="twitter:image:alt" content="School Air Action Planner: from a PM2.5 reading to a recess decision, a classroom air cleaning plan and a budget.">
+<meta name="description" content="Allocate a school clean-air grant across rooms with transparent HVAC, MERV and portable HEPA planning math. Offline and no login.">
 <title>School Air Action Planner</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="styles.css">
-<script type="module" src="js/app.mjs"></script>
+<script src="js/core.js" defer></script>
+<script src="js/i18n.js" defer></script>
+<script src="js/app.js" defer></script>
 </head>
 <body>
-<a class="skip" href="#results" data-i18n="outputs.heading">Results</a>
+<a class="skip" href="#results" data-i18n="skip.results">Skip to allocation results</a>
 
 <div class="app" id="app">
   <header class="masthead">
@@ -35,219 +24,279 @@
 
   <section class="judge-strip" aria-labelledby="judge-title">
     <h2 id="judge-title" class="visually-hidden" data-i18n="judge.title">Judge demo</h2>
-    <p class="problem" data-i18n="problem.statement">Smoke days force school nurses, teachers, and facilities staff to decide fast with incomplete data; this planner computes an outdoor-activity call, a modeled classroom cleanup curve, cleaner sizing, and a budget from one PM2.5 reading.</p>
-    <button type="button" class="judge-run" id="judge-demo-btn" data-i18n="judge.button">Run 30s Judge Demo</button>
-    <div class="judge-proof" id="judge-proof" role="status" aria-live="polite" data-verdict="idle">
-      <strong data-i18n="judge.proofLabel">Live proof</strong>
-      <span id="judge-proof-text" data-i18n="judge.idle">Press Run 30s Judge Demo to compute the wildfire classroom proof.</span>
+    <p class="problem" data-i18n="judge.problem">Smoke days leave schools choosing which rooms get cleaner air first. This planner turns a PM2.5 value, a room inventory and a fixed grant budget into a ranked, printable funding plan.</p>
+    <button type="button" class="judge-run" id="demo-btn" data-i18n="judge.button">Run wildfire smoke demo</button>
+    <div class="judge-proof" id="judge-proof">
+      <span id="judge-proof-text">The demo computes a real allocation when the page opens.</span>
     </div>
   </section>
 
-  <section class="actionbar" aria-labelledby="presets-label">
-    <button type="button" class="demo" id="demo-btn" data-i18n="demo.button">Run wildfire classroom demo</button>
+  <section class="actionbar" aria-label="Actions">
+    <button type="button" class="demo" id="optimize-btn" data-i18n="actions.optimize">Recompute allocation</button>
+    <button type="button" class="secondary" id="csv-btn" data-i18n="actions.csv">Download CSV</button>
+    <button type="button" class="print" id="print-btn" data-i18n="actions.print">Print budget proposal</button>
     <fieldset class="presets">
-      <legend id="presets-label" class="visually-hidden" data-i18n="presets.label">Scenarios</legend>
-      <label class="seg"><input type="radio" name="preset" value="wildfire"><span data-i18n="preset.wildfire">Wildfire smoke spike</span></label>
-      <label class="seg"><input type="radio" name="preset" value="haze"><span data-i18n="preset.haze">Hazy afternoon</span></label>
-      <label class="seg"><input type="radio" name="preset" value="clear" checked><span data-i18n="preset.clear">Normal clear day</span></label>
+      <legend class="visually-hidden" data-i18n="presets.legend">Demo scenarios</legend>
+      <label class="seg"><input type="radio" name="preset" value="wildfire" checked><span data-i18n="preset.wildfire">Wildfire smoke grant</span></label>
+      <label class="seg"><input type="radio" name="preset" value="moderate"><span data-i18n="preset.moderate">Moderate smoke grant</span></label>
+      <label class="seg"><input type="radio" name="preset" value="district"><span data-i18n="preset.district">Full-campus grant round</span></label>
       <label class="seg"><input type="radio" name="preset" value="custom"><span data-i18n="preset.custom">Custom</span></label>
     </fieldset>
-    <button type="button" class="print" id="print-btn" data-i18n="print.button">Print action sheet</button>
   </section>
 
   <main class="layout">
-    <section class="inputs" aria-labelledby="inputs-heading">
-      <h2 id="inputs-heading" class="visually-hidden" data-i18n="inputs.heading">Inputs</h2>
+    <aside class="controls" aria-labelledby="scenario-heading">
+      <h2 id="scenario-heading" data-i18n="scenario.heading">Scenario inputs</h2>
 
-      <div class="card control" id="control-pm">
-        <h3 class="control-title"><span class="num" aria-hidden="true">1</span><span data-i18n="in.pm.title">Outdoor PM2.5</span></h3>
+      <section class="card control" aria-labelledby="pm-title">
+        <h3 id="pm-title" class="control-title" data-i18n="scenario.pmTitle">Outdoor PM2.5</h3>
         <div class="pm-readout">
-          <label class="visually-hidden" for="pm-number" data-i18n="in.pm.number">Outdoor PM2.5 value</label>
-          <input id="pm-number" class="pm-number" type="number" inputmode="decimal" min="0" max="500" step="0.1" value="6.2">
+          <label class="visually-hidden" for="pm-number" data-i18n="scenario.pmNumber">Outdoor PM2.5 value</label>
+          <input id="pm-number" class="pm-number" type="number" inputmode="decimal" min="0" max="500" step="0.1" value="148.6">
           <span class="unit" data-i18n="unit.pm">µg/m³</span>
           <span class="pm-cat" id="pm-cat"></span>
         </div>
-        <p class="pm-error" id="pm-error" role="alert" hidden></p>
-        <label class="visually-hidden" for="pm-slider" data-i18n="in.pm.slider">Outdoor PM2.5, micrograms per cubic meter</label>
-        <input id="pm-slider" class="pm-slider" type="range" min="0" max="700" step="1" value="0">
+        <p class="pm-error" id="pm-error" role="alert" hidden data-i18n="scenario.pmError">Enter a numeric PM2.5 value from 0 to 500.</p>
+        <label class="visually-hidden" for="pm-slider" data-i18n="scenario.pmSlider">Outdoor PM2.5 in micrograms per cubic meter</label>
+        <input id="pm-slider" class="pm-slider" type="range" min="0" max="500" step="0.1" value="148.6">
         <div class="scale" aria-hidden="true">
           <div class="bands">
-            <span class="band b-good"></span><span class="band b-moderate"></span><span class="band b-usg"></span><span class="band b-unhealthy"></span><span class="band b-very_unhealthy"></span><span class="band b-hazardous"></span><span class="band b-beyond"></span>
+            <span class="band b-good"></span><span class="band b-moderate"></span><span class="band b-usg"></span><span class="band b-unhealthy"></span><span class="band b-very_unhealthy"></span><span class="band b-hazardous"></span>
           </div>
           <div class="ticks">
-            <span>0</span><span>9.0</span><span>35.4</span><span>55.4</span><span>125.4</span><span>225.4</span><span>325.4</span><span>500</span>
+            <span>0</span><span>9.0</span><span>35.4</span><span>55.4</span><span>125.4</span><span>225.4</span><span>325.4+</span>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="card control" id="control-room">
-        <h3 class="control-title"><span class="num" aria-hidden="true">2</span><span data-i18n="in.room.title">Classroom</span></h3>
-        <fieldset class="seg-group stack">
-          <legend class="visually-hidden" data-i18n="in.room.type">Room type</legend>
-          <label class="seg"><input type="radio" name="room" value="portable"><span data-i18n="room.portable">Portable classroom</span></label>
-          <label class="seg"><input type="radio" name="room" value="standard" checked><span data-i18n="room.standard">Standard classroom</span></label>
-          <label class="seg"><input type="radio" name="room" value="gym"><span data-i18n="room.gym">Gym or cafeteria</span></label>
+      <section class="card control" aria-labelledby="budget-title">
+        <h3 id="budget-title" class="control-title" data-i18n="scenario.budgetTitle">Grant budget</h3>
+        <label class="field-label" for="budget-input" data-i18n="scenario.budget">Available first-year grant budget</label>
+        <div class="money-box">
+          <span aria-hidden="true">$</span>
+          <input id="budget-input" type="number" inputmode="numeric" min="0" max="100000" step="1" value="1500">
+        </div>
+        <p class="pm-error" id="budget-error" role="alert" hidden data-i18n="error.budget">Enter a whole-dollar budget from 0 to 100000.</p>
+        <p class="help" data-i18n="scenario.budgetHelp">The optimizer uses whole-dollar planning costs and never exceeds this amount in the selected cost case.</p>
+
+        <fieldset class="costcases">
+          <legend data-i18n="scenario.costCase">Planning cost case</legend>
+          <label class="seg"><input type="radio" name="costcase" value="low"><span data-i18n="cost.low">Low estimate</span></label>
+          <label class="seg"><input type="radio" name="costcase" value="mid" checked><span data-i18n="cost.mid">Middle estimate</span></label>
+          <label class="seg"><input type="radio" name="costcase" value="high"><span data-i18n="cost.high">High estimate</span></label>
         </fieldset>
-        <div class="fields">
-          <label class="field"><span class="field-label" data-i18n="in.area">Floor area</span>
-            <span class="field-box"><input id="area" type="number" inputmode="numeric" min="100" max="20000" step="10" value="900"><span class="unit" data-i18n="unit.sqft">sq ft</span></span></label>
-          <label class="field"><span class="field-label" data-i18n="in.ceiling">Ceiling height</span>
-            <span class="field-box"><input id="ceiling" type="number" inputmode="decimal" min="7" max="40" step="0.5" value="10"><span class="unit" data-i18n="unit.ft">ft</span></span></label>
-          <label class="field"><span class="field-label" data-i18n="in.students">Students</span>
-            <span class="field-box"><input id="students" type="number" inputmode="numeric" min="1" max="500" step="1" value="24"></span></label>
-        </div>
-      </div>
 
-      <div class="card control" id="control-cleaners">
-        <h3 class="control-title"><span class="num" aria-hidden="true">3</span><span data-i18n="in.cleaners.title">Air cleaners</span></h3>
-        <fieldset class="seg-group stack">
-          <legend class="visually-hidden" data-i18n="in.cleaners.type">Cleaner type</legend>
-          <label class="seg seg-2"><input type="radio" name="cleaner" value="cr_box" checked><span><span class="seg-text"><span data-i18n="cleaner.cr_box">Corsi-Rosenthal box (DIY)</span><small class="cadr" data-cadr="380"></small></span></span></label>
-          <label class="seg seg-2"><input type="radio" name="cleaner" value="mid_hepa"><span><span class="seg-text"><span data-i18n="cleaner.mid_hepa">Mid-size HEPA</span><small class="cadr" data-cadr="250"></small></span></span></label>
-          <label class="seg seg-2"><input type="radio" name="cleaner" value="commercial_hepa"><span><span class="seg-text"><span data-i18n="cleaner.commercial_hepa">Commercial HEPA</span><small class="cadr" data-cadr="650"></small></span></span></label>
-        </fieldset>
-        <div class="stepper">
-          <label class="field-label" for="count" data-i18n="in.count">Units in the room</label>
-          <div class="stepper-row">
-            <button type="button" class="step" id="count-dec" data-i18n-aria="in.count.dec" aria-label="Remove one unit" aria-controls="count">&#8722;</button>
-            <input id="count" type="number" inputmode="numeric" min="0" max="6" step="1" value="0">
-            <button type="button" class="step" id="count-inc" data-i18n-aria="in.count.inc" aria-label="Add one unit" aria-controls="count">+</button>
+        <label class="checkline" for="box-toggle">
+          <input id="box-toggle" type="checkbox">
+          <span data-i18n="scenario.box">Include box-fan filter kits</span>
+        </label>
+        <p class="help" data-i18n="scenario.boxHelp">Off by default because some districts do not allow them. Commercial portable HEPA units remain available either way.</p>
+      </section>
+    </aside>
+
+    <div class="workarea">
+      <section class="card rooms-card" aria-labelledby="rooms-heading">
+        <div class="section-head">
+          <div>
+            <h2 id="rooms-heading" data-i18n="rooms.heading">Campus room inventory</h2>
+            <p class="help" data-i18n="rooms.help">Edit the demonstration inventory or add rows for another wing. Values are planning inputs, not measurements from a real school.</p>
           </div>
+          <button type="button" class="secondary" id="add-room-btn" data-i18n="rooms.add">Add room</button>
         </div>
-      </div>
-    </section>
-
-    <section class="results" id="results" aria-labelledby="results-heading">
-      <h2 id="results-heading" class="visually-hidden" data-i18n="outputs.heading">Results</h2>
-
-      <article class="card out out-decision" id="out-decision" aria-labelledby="out1-title">
-        <h3 id="out1-title" class="out-title" tabindex="-1" data-i18n="out1.title">Outdoor activity decision</h3>
-        <div class="decision">
-          <div class="aqi-block" id="aqi-block">
-            <div class="aqi-label" data-i18n="out1.aqi">AQI</div>
-            <div class="aqi-value" id="aqi-value">0</div>
-            <div class="meter" id="aqi-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
-            <div class="aqi-cat" id="aqi-cat"></div>
-            <div class="aqi-pm" id="aqi-pm"></div>
-          </div>
-          <div class="decision-body">
-            <p class="headline" id="decision-headline"></p>
-            <dl class="guidance" id="guidance-list">
-              <div><dt data-i18n="out1.general">All students</dt><dd id="g-general"></dd></div>
-              <div><dt data-i18n="out1.sensitive">Students with asthma or other sensitivities</dt><dd id="g-sensitive"></dd></div>
-              <div><dt data-i18n="out1.athletics">Athletics and PE</dt><dd id="g-athletics"></dd></div>
-            </dl>
-            <p class="source" id="out1-basis" data-i18n="out1.basis">Category from the EPA 2024 PM2.5 AQI breakpoints.</p>
-            <p class="source" id="out1-screening" data-i18n="out1.screening">PM2.5 screening estimate. EPA PM2.5 AQI uses a 24-hour average and AirNow NowCast uses multi-hour readings. Check the official local AirNow AQI before acting.</p>
-          </div>
+        <div class="table-wrap" tabindex="0" role="region" data-i18n-aria="rooms.scroll" aria-label="Room inventory table. Scroll horizontally for more columns.">
+          <table class="room-table">
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="table.name">Room name</th>
+                <th scope="col" data-i18n="table.type">Type</th>
+                <th scope="col" data-i18n="table.filtration">Existing filter</th>
+                <th scope="col" data-i18n="table.area">Area ft²</th>
+                <th scope="col" data-i18n="table.ceiling">Ceiling ft</th>
+                <th scope="col" data-i18n="table.students">Students</th>
+                <th scope="col" data-i18n="table.hours">Hours/day</th>
+                <th scope="col" data-i18n="table.remove">Remove</th>
+              </tr>
+            </thead>
+            <tbody id="rooms-body"></tbody>
+          </table>
         </div>
-      </article>
+        <p class="pm-error" id="rooms-error" role="alert" hidden data-i18n="rooms.invalid">Room values must stay within the planning bounds. They are corrected when you leave the field.</p>
+      </section>
 
-      <article class="card out out-indoor" aria-labelledby="out2-title">
-        <h3 id="out2-title" class="out-title" data-i18n="out2.title">Modeled indoor air</h3>
-        <p class="invalid-output" id="indoor-invalid" hidden></p>
-        <div class="compare" id="indoor-compare">
-          <div class="compare-cell">
-            <div class="compare-label" data-i18n="out2.off">Cleaners off</div>
-            <div class="compare-value"><span id="in-off">0</span> <span class="unit" data-i18n="unit.pm">µg/m³</span></div>
-            <div class="compare-cat" id="in-off-cat"></div>
-          </div>
-          <div class="compare-arrow" aria-hidden="true">&#8594;</div>
-          <div class="compare-cell on">
-            <div class="compare-label" data-i18n="out2.on">Cleaners on</div>
-            <div class="compare-value"><span id="in-on">0</span> <span class="unit" data-i18n="unit.pm">µg/m³</span></div>
-            <div class="compare-cat" id="in-on-cat"></div>
-          </div>
+      <section class="results" id="results" aria-labelledby="results-heading" tabindex="-1">
+        <div class="results-title-row">
+          <h2 id="results-heading" data-i18n="results.heading">Allocation results</h2>
+          <p id="status" class="status">Allocation ready.</p>
+          <p id="status-live" class="visually-hidden" role="status" aria-live="polite"></p>
         </div>
-        <p class="delta" id="in-delta"></p>
-        <p class="ach" id="ach-line"><span data-i18n="out2.cleanAch">Clean air changes per hour</span> <strong id="ach-base">0</strong> &#8594; <strong id="ach-on">0</strong> <span id="ach-gain"></span></p>
-        <figure class="chart" id="chart-fig">
-          <figcaption class="visually-hidden" id="chart-cap"></figcaption>
-          <div id="chart"></div>
-        </figure>
-        <p class="t90" id="in-t90"></p>
-      </article>
+        <p class="invalid-output" id="results-invalid" hidden data-i18n="results.invalid">Results are hidden until the highlighted inputs are valid.</p>
 
-      <article class="card out out-budget" aria-labelledby="out3-title">
-        <h3 id="out3-title" class="out-title" data-i18n="out3.title">Sizing and budget</h3>
-        <p class="invalid-output" id="budget-invalid" hidden></p>
-        <div class="rec" id="rec-block">
-          <div class="rec-label" data-i18n="out3.recommend">Sizing result</div>
-          <div class="rec-value" id="rec-value"></div>
-          <p class="rec-capped" id="rec-capped" hidden></p>
+        <div id="results-content">
+          <div class="summary-grid" aria-live="off">
+            <section class="metric card">
+              <h3 data-i18n="summary.spent">Planned first-year cost</h3>
+              <strong id="m-cost">$0</strong>
+              <span id="m-cost-detail"></span>
+            </section>
+            <section class="metric card">
+              <h3 data-i18n="summary.benefit">Exposure reduction index</h3>
+              <strong id="m-benefit">0</strong>
+              <span id="m-benefit-detail"></span>
+            </section>
+            <section class="metric card">
+              <h3 data-i18n="summary.coverage">Student-hours at target</h3>
+              <strong id="m-coverage">0%</strong>
+              <span id="m-coverage-detail"></span>
+            </section>
+            <section class="metric card">
+              <h3 data-i18n="summary.rooms">Rooms receiving funding</h3>
+              <strong id="m-rooms">0</strong>
+              <span id="m-rooms-detail"></span>
+            </section>
+          </div>
+
+          <section class="impact-strip" id="impact-strip" hidden>
+            <p id="impact-copy"></p>
+          </section>
+
+          <section class="card aqi-card" aria-labelledby="aqi-heading">
+            <h2 id="aqi-heading" data-i18n="aqi.heading">Outdoor context</h2>
+            <div class="aqi-layout">
+              <div class="aqi-block cat-good" id="aqi-block">
+                <div class="aqi-label" data-i18n="aqi.label">PM2.5 AQI</div>
+                <div class="aqi-value" id="aqi-value">?</div>
+                <div class="meter" id="aqi-meter" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+                <div class="aqi-cat" id="aqi-cat">No valid AQI category</div>
+                <div class="aqi-pm" id="aqi-pm"></div>
+              </div>
+              <div>
+                <p class="headline" id="guidance-text"></p>
+                <p class="source" data-i18n="aqi.note">This is a screening estimate from one user-entered value. AirNow NowCast uses multi-hour readings and is not computed here.</p>
+              </div>
+            </div>
+          </section>
+
+          <section class="card allocation-card" aria-labelledby="allocation-heading">
+            <h2 id="allocation-heading" data-i18n="allocation.heading">Priority allocation</h2>
+            <div class="chart" id="allocation-chart"></div>
+            <p class="help" id="allocation-empty" hidden data-i18n="allocation.empty">No action is funded in this budget. Raise the budget or lower the cost case to compare options.</p>
+          </section>
+
+          <section class="card roi-card" aria-labelledby="roi-heading">
+            <h2 id="roi-heading" data-i18n="roi.heading">First-dollar ROI comparison</h2>
+            <p class="help" data-i18n="roi.help">ROI is the reduction in student-hours of exposure above the 9.0 µg/m³ Good threshold per $1,000 of first-year planning cost. It is an index for comparing options, not a health outcome.</p>
+            <ol class="roi-list" id="roi-list"></ol>
+          </section>
+
+          <section class="card purchases-card" aria-labelledby="purchases-heading">
+            <h2 id="purchases-heading" data-i18n="purchases.heading">Ranked purchase plan</h2>
+            <div class="table-wrap" tabindex="0" role="region" data-i18n-aria="purchases.scroll" aria-label="Ranked purchase plan table. Scroll horizontally for more columns.">
+              <table class="plan-table">
+                <thead>
+                  <tr>
+                    <th scope="col" data-i18n="purchase.rank">Rank</th>
+                    <th scope="col" data-i18n="purchase.room">Room</th>
+                    <th scope="col" data-i18n="purchase.action">Funded action</th>
+                    <th scope="col" data-i18n="purchase.cost">Cost</th>
+                    <th scope="col" data-i18n="purchase.final">Modeled final PM2.5</th>
+                    <th scope="col" data-i18n="purchase.reduction">Exposure benefit</th>
+                    <th scope="col" data-i18n="purchase.roi">ROI per $1,000</th>
+                  </tr>
+                </thead>
+                <tbody id="plan-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <div class="two-col">
+            <section class="card" aria-labelledby="next-heading">
+              <h2 id="next-heading" data-i18n="next.heading">Best single additions if more funding arrives</h2>
+              <ol class="next-list" id="next-list"></ol>
+              <p class="help" id="next-empty" hidden data-i18n="next.none">Every remaining marginal action has zero modeled benefit in this scenario.</p>
+            </section>
+            <section class="card" aria-labelledby="target-heading">
+              <h2 id="target-heading" data-i18n="target.heading">Cost to reach the target</h2>
+              <p id="target-copy"></p>
+              <p class="help" data-i18n="target.fundedGap">The modeled plan prioritizes exposure reduction even when the strict target is out of reach.</p>
+            </section>
+          </div>
+
+          <section class="card methods" aria-labelledby="methods-heading">
+            <h2 id="methods-heading" data-i18n="methods.heading">Transparent planning method</h2>
+            <p data-i18n="methods.optimizer">The optimizer evaluates a finite menu of MERV 13 and portable-unit packages for each room, then solves a multiple-choice knapsack exactly in whole dollars. The objective is the largest reduction in student-hours of exposure above 9.0 µg/m³.</p>
+            <p data-i18n="methods.model">Each room is a well-mixed screening volume. Outdoor air enters at the room-type rate, PM2.5 penetrates at 80 percent, particles settle at 0.2 air changes per hour, and filtration adds clean-air changes. Costs are editable planning assumptions in the source, not quotes.</p>
+            <p data-i18n="methods.costs">A MERV 13 upgrade is modeled only where the room is marked as MERV 8 or unknown. Commercial HEPA units are modeled at 450 cfm each. Optional box-fan filter kits are modeled at 260 cfm each and capped at two per room.</p>
+            <p data-i18n="methods.weighting">The objective uses unweighted student-hours. It does not rank medical sensitivity, so nurse-office and high-risk occupancy decisions still need local review.</p>
+          </section>
+
+          <section class="card honesty" aria-labelledby="honesty-heading">
+            <h2 id="honesty-heading" data-i18n="honesty.heading">Scope and safety boundaries</h2>
+            <ul>
+              <li data-i18n="honesty.model">Modeled projection, not a live sensor feed or a measurement.</li>
+              <li data-i18n="honesty.medical">Screening aid only. It is not medical advice and does not measure health outcomes.</li>
+              <li data-i18n="honesty.policy">Verify emergency decisions, HVAC changes, electrical load, noise, procurement and placement with district policy, qualified staff and local public-health guidance.</li>
+              <li data-i18n="honesty.demo">Demonstration rooms and costs are planning inputs. The prototype has not been piloted in a school.</li>
+            </ul>
+          </section>
         </div>
-        <p class="target" id="target-line" data-i18n="out3.target">Modeled planning target: at least 5 clean air changes per hour and indoor PM2.5 at or below 9.0 µg/m³. This is not an outdoor AQI safety category.</p>
-        <table class="costs" id="cost-table">
-          <tbody>
-            <tr><th scope="row" data-i18n="out3.upfront">Upfront</th><td id="c-upfront"></td></tr>
-            <tr><th scope="row" data-i18n="out3.annual">Filters per year</th><td id="c-annual"></td></tr>
-            <tr><th scope="row" data-i18n="out3.firstYear">First year</th><td id="c-first"></td></tr>
-            <tr class="per"><th scope="row" data-i18n="out3.perStudent">Per student, first year</th><td id="c-per"></td></tr>
-          </tbody>
-        </table>
-        <p class="current" id="current-setup"></p>
-        <p class="source" id="cost-basis" data-i18n="out3.costBasis">Prices are planning ranges, not quotes.</p>
-      </article>
-
-      <aside class="card honesty" aria-labelledby="honesty-title">
-        <h3 id="honesty-title" class="out-title" data-i18n="honesty.heading">Read before acting</h3>
-        <ul>
-          <li data-i18n="honesty.model">Modeled projection, not a live sensor feed.</li>
-          <li data-i18n="honesty.medical">Screening aid only; not medical advice.</li>
-          <li data-i18n="honesty.verify">Verify emergency decisions against district policy and local public-health guidance.</li>
-          <li data-i18n="honesty.sample">Sample data are fixed demonstration data unless you enter new values.</li>
-        </ul>
-      </aside>
-    </section>
-  </main>
-
-  <footer class="foot">
-    <details class="assume">
-      <summary data-i18n="assume.title">Model assumptions</summary>
-      <ul>
-        <li data-i18n="assume.box"></li>
-        <li data-i18n="assume.rooms"></li>
-        <li data-i18n="assume.cleaners"></li>
-        <li data-i18n="assume.costs"></li>
-      </ul>
-    </details>
-    <div class="selftest">
-      <button type="button" class="quiet" id="selftest-btn" data-i18n="selftest.button">Run self-test</button>
-      <output id="selftest-out" aria-live="polite"></output>
+      </section>
     </div>
-  </footer>
-
-  <p class="visually-hidden" id="status" role="status" aria-live="polite"></p>
+  </main>
 </div>
 
-<section class="sheet" id="sheet">
-  <h1 class="sheet-title" id="s-title"></h1>
-  <dl class="sheet-meta">
-    <div><dt id="s-date-l"></dt><dd id="s-date"></dd></div>
-    <div><dt id="s-scen-l"></dt><dd id="s-scen"></dd></div>
-  </dl>
-  <p class="sheet-error" id="s-error" hidden></p>
-  <h2 class="sheet-h" id="s-inputs-l"></h2>
-  <p id="s-inputs-pm"></p>
-  <p id="s-inputs-room"></p>
-  <p id="s-inputs-cleaners"></p>
-  <h2 class="sheet-h" id="s-outdoor-l"></h2>
-  <p class="sheet-decision"><strong id="s-cat"></strong> <span id="s-headline"></span></p>
-  <p class="sheet-note" id="s-screening"></p>
-  <dl class="sheet-guidance">
-    <div><dt id="s-g1-l"></dt><dd id="s-g1"></dd></div>
-    <div><dt id="s-g2-l"></dt><dd id="s-g2"></dd></div>
-    <div><dt id="s-g3-l"></dt><dd id="s-g3"></dd></div>
-  </dl>
-  <h2 class="sheet-h" id="s-indoor-l"></h2>
-  <p id="s-indoor"></p>
-  <div class="sheet-chart" id="s-chart"></div>
-  <h2 class="sheet-h" id="s-budget-l"></h2>
-  <p id="s-budget"></p>
-  <p id="s-target"></p>
-  <h2 class="sheet-h" id="s-disc-l"></h2>
-  <ul class="sheet-disc" id="s-disc"></ul>
-  <p class="sheet-sign"><span id="s-reviewed-l"></span> <span class="sign-line"></span></p>
+<section class="sheet" id="sheet" aria-labelledby="sheet-title">
+  <header class="sheet-head">
+    <div>
+      <h1 id="sheet-title" data-i18n="print.title">School Air Budget Proposal</h1>
+    </div>
+    <p id="s-date"></p>
+  </header>
+  <section>
+    <h2 data-i18n="print.summary">Budget summary</h2>
+    <p data-i18n="print.subtitle">Modeled clean-air grant allocation</p>
+    <p id="s-outdoor"></p>
+    <p id="s-budget"></p>
+    <p id="s-impact"></p>
+    <p id="s-coverage"></p>
+    <p id="s-exposure"></p>
+  </section>
+  <section>
+    <h2 data-i18n="print.plan">Ranked funding plan</h2>
+    <table class="sheet-table">
+      <thead>
+        <tr>
+          <th scope="col" data-i18n="purchase.rank">Rank</th>
+          <th scope="col" data-i18n="purchase.room">Room</th>
+          <th scope="col" data-i18n="purchase.action">Funded action</th>
+          <th scope="col" data-i18n="purchase.cost">Cost</th>
+          <th scope="col" data-i18n="purchase.final">Modeled final PM2.5</th>
+        </tr>
+      </thead>
+      <tbody id="s-plan-body"></tbody>
+    </table>
+    <p id="s-cost-range"></p>
+  </section>
+  <section class="sheet-columns">
+    <div>
+      <h2 data-i18n="print.method">Method and assumptions</h2>
+      <p data-i18n="methods.optimizer">The optimizer evaluates a finite menu of MERV 13 and portable-unit packages for each room, then solves a multiple-choice knapsack exactly in whole dollars. The objective is the largest reduction in student-hours of exposure above 9.0 µg/m³.</p>
+      <p data-i18n="methods.costs">A MERV 13 upgrade is modeled only where the room is marked as MERV 8 or unknown. Commercial HEPA units are modeled at 450 cfm each. Optional box-fan filter kits are modeled at 260 cfm each and capped at two per room.</p>
+      <p data-i18n="methods.weighting">The objective uses unweighted student-hours. It does not rank medical sensitivity, so nurse-office and high-risk occupancy decisions still need local review.</p>
+    </div>
+    <div>
+      <h2 data-i18n="print.boundaries">Boundaries</h2>
+      <ul id="s-boundaries">
+        <li data-i18n="honesty.model">Modeled projection, not a live sensor feed or a measurement.</li>
+        <li data-i18n="honesty.medical">Screening aid only. It is not medical advice and does not measure health outcomes.</li>
+        <li data-i18n="honesty.policy">Verify emergency decisions, HVAC changes, electrical load, noise, procurement and placement with district policy, qualified staff and local public-health guidance.</li>
+        <li data-i18n="honesty.demo">Demonstration rooms and costs are planning inputs. The prototype has not been piloted in a school.</li>
+      </ul>
+    </div>
+  </section>
+  <footer>
+    <p data-i18n="print.signature">Prepared for review by school staff, PTA members or facilities leadership.</p>
+    <p data-i18n="print.pageNote">All values are modeled planning estimates, not quotes, measurements or medical advice.</p>
+  </footer>
 </section>
 </body>
 </html>

@@ -1,0 +1,677 @@
+'use strict';
+
+/* Headless Chromium audit. Starts a local server and a throwaway browser profile,
+   drives the real page over CDP, checks desktop, mobile, file://, print and offline
+   behavior, then removes only the temporary folders it created. */
+
+const { spawn, execFileSync } = require('node:child_process');
+const { createServer } = require('node:http');
+const { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } = require('node:fs');
+const { basename, dirname, extname, join, normalize, resolve, sep } = require('node:path');
+const { tmpdir } = require('node:os');
+const { pathToFileURL } = require('node:url');
+
+const ROOT = resolve(join(__dirname, '..'));
+const Core = require(join(ROOT, 'js', 'core.js'));
+const UPDATE_ARTIFACTS = process.argv.includes('--update-artifacts');
+const TMP_ROOT = realpathSync(tmpdir());
+const PROFILE = freshTempDir('saap-chrome-');
+const OUT = freshTempDir('saap-artifacts-');
+const OWNED_DIRS = new Set([PROFILE, OUT]);
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const TIMEOUT = Number(process.env.CDP_TIMEOUT_MS) || 20000;
+
+const results = [];
+function check(name, pass, detail = '') {
+  results.push({ name, pass: Boolean(pass) });
+  console.log(`${pass ? 'PASS' : 'FAIL'}  ${name}${detail ? `  (${detail})` : ''}`);
+}
+
+function freshTempDir(prefix) {
+  const dir = mkdtempSync(join(TMP_ROOT, prefix));
+  const real = realpathSync(dir);
+  if (real !== dir || !real.startsWith(TMP_ROOT + sep)) throw new Error('temporary directory escaped the verified system temp root');
+  return dir;
+}
+
+function loadAverage() {
+  try {
+    const text = execFileSync('sysctl', ['-n', 'vm.loadavg'], { encoding: 'utf8' });
+    const match = text.match(/[0-9]+(?:\.[0-9]+)?/);
+    return match ? Number(match[0]) : 0;
+  } catch {
+    return 0;
+  }
+}
+
+async function waitForCoolMachine() {
+  const started = Date.now();
+  while (loadAverage() >= 8) {
+    if (Date.now() - started > 120000) throw new Error('load average stayed at or above 8 for two minutes');
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.pdf': 'application/pdf' };
+function startServer() {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    let p = decodeURIComponent(url.pathname);
+    if (p.endsWith('/')) p += 'index.html';
+    const file = normalize(join(ROOT, p));
+    if (!file.startsWith(ROOT + sep) || !existsSync(file) || !statSync(file).isFile()) {
+      res.writeHead(404);
+      res.end('not found');
+      return;
+    }
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    res.end(readFileSync(file));
+  });
+  return new Promise((r) => server.listen(0, '127.0.0.1', () => r(server)));
+}
+
+let chrome = null;
+function removeOwnedDir(dir) {
+  try {
+    if (!OWNED_DIRS.has(dir) || !existsSync(dir)) return;
+    const real = realpathSync(dir);
+    if (real !== dir || !real.startsWith(TMP_ROOT + sep) || !basename(dir).startsWith('saap-')) return;
+    rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    OWNED_DIRS.delete(dir);
+  } catch {
+    /* best effort cleanup */
+  }
+}
+
+async function cleanup() {
+  if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
+    const gone = new Promise((r) => chrome.once('exit', r));
+    try { chrome.kill('SIGTERM'); } catch { /* already gone */ }
+    await Promise.race([gone, new Promise((r) => setTimeout(r, 3000))]);
+    if (chrome.exitCode === null && chrome.signalCode === null) {
+      try { chrome.kill('SIGKILL'); } catch { /* already gone */ }
+      await Promise.race([gone, new Promise((r) => setTimeout(r, 3000))]);
+    }
+  }
+  await new Promise((r) => setTimeout(r, 250));
+  removeOwnedDir(PROFILE);
+  removeOwnedDir(OUT);
+}
+
+for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+  process.on(sig, () => {
+    try { if (chrome) chrome.kill('SIGKILL'); } catch { /* gone */ }
+    removeOwnedDir(PROFILE);
+    removeOwnedDir(OUT);
+    process.exit(130);
+  });
+}
+
+async function launchChrome() {
+  if (!existsSync(PROFILE) || realpathSync(PROFILE) !== PROFILE) throw new Error('Chrome profile folder is not the fresh owned temp folder');
+  chrome = spawn(CHROME, [
+    '--headless=new', `--user-data-dir=${PROFILE}`, '--remote-debugging-port=0',
+    '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio',
+    '--disable-background-networking', '--disable-component-update', '--disable-sync',
+    '--disable-default-apps', '--hide-scrollbars', '--force-color-profile=srgb', 'about:blank',
+  ], { stdio: 'ignore' });
+  const portFile = join(PROFILE, 'DevToolsActivePort');
+  const start = Date.now();
+  while (!existsSync(portFile)) {
+    if (Date.now() - start > TIMEOUT) throw new Error('Chrome did not start');
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  await new Promise((r) => setTimeout(r, 150));
+  const [port, wsPath] = readFileSync(portFile, 'utf8').trim().split('\n');
+  return `ws://127.0.0.1:${port}${wsPath}`;
+}
+
+class Cdp {
+  constructor(ws) {
+    this.ws = ws;
+    this.id = 0;
+    this.pending = new Map();
+    this.listeners = [];
+  }
+  static connect(url) {
+    return new Promise((res, rej) => {
+      const ws = new WebSocket(url);
+      const c = new Cdp(ws);
+      ws.onopen = () => res(c);
+      ws.onerror = (e) => rej(e);
+      ws.onmessage = (ev) => c.onMessage(JSON.parse(ev.data));
+    });
+  }
+  onMessage(msg) {
+    if (msg.id && this.pending.has(msg.id)) {
+      const { res, rej, timer } = this.pending.get(msg.id);
+      clearTimeout(timer);
+      this.pending.delete(msg.id);
+      if (msg.error) rej(new Error(msg.error.message));
+      else res(msg.result);
+    } else if (msg.method) {
+      for (const listener of this.listeners) listener(msg);
+    }
+  }
+  send(method, params = {}, sessionId) {
+    const id = ++this.id;
+    return new Promise((res, rej) => {
+      const timer = setTimeout(() => {
+        this.pending.delete(id);
+        rej(new Error(`timeout ${method}`));
+      }, TIMEOUT);
+      this.pending.set(id, { res, rej, timer });
+      this.ws.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }));
+    });
+  }
+  on(fn) {
+    this.listeners.push(fn);
+  }
+  waitFor(pred) {
+    return new Promise((res, rej) => {
+      const timer = setTimeout(() => rej(new Error('waitFor timeout')), TIMEOUT);
+      const fn = (m) => {
+        if (pred(m)) {
+          clearTimeout(timer);
+          this.listeners = this.listeners.filter((x) => x !== fn);
+          res(m);
+        }
+      };
+      this.listeners.push(fn);
+    });
+  }
+}
+
+class Page {
+  constructor(cdp, sessionId) {
+    this.cdp = cdp;
+    this.sid = sessionId;
+    this.errors = [];
+    this.requests = [];
+    cdp.on((m) => {
+      if (m.sessionId !== sessionId) return;
+      if (m.method === 'Runtime.exceptionThrown') {
+        const d = m.params.exceptionDetails;
+        this.errors.push((d.exception && (d.exception.description || d.exception.value)) || d.text);
+      }
+      if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') this.errors.push('console.error');
+      if (m.method === 'Log.entryAdded' && (m.params.entry.level === 'error' || m.params.entry.source === 'security')) this.errors.push(m.params.entry.text);
+      if (m.method === 'Network.requestWillBeSent') this.requests.push(m.params.request.url);
+    });
+  }
+  send(method, params) {
+    return this.cdp.send(method, params, this.sid);
+  }
+  async eval(expr) {
+    const r = await this.send('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true });
+    if (r.exceptionDetails) throw new Error(`eval failed: ${r.exceptionDetails.text} in ${expr.slice(0, 100)}`);
+    return r.result.value;
+  }
+  async load(url) {
+    const loaded = this.cdp.waitFor((m) => m.sessionId === this.sid && m.method === 'Page.loadEventFired');
+    await this.send('Page.navigate', { url });
+    await loaded;
+    await this.ready();
+  }
+  async reload() {
+    const loaded = this.cdp.waitFor((m) => m.sessionId === this.sid && m.method === 'Page.loadEventFired');
+    await this.send('Page.reload', { ignoreCache: true });
+    await loaded;
+    await this.ready();
+  }
+  async ready() {
+    for (let i = 0; i < 120; i += 1) {
+      if (await this.eval("document.body && document.body.dataset.ready === 'true'")) return;
+      await new Promise((r) => setTimeout(r, 50));
+    }
+    let diagnostic = 'no diagnostic';
+    try {
+      diagnostic = JSON.stringify(await this.eval(`(() => ({
+        readyState: document.readyState,
+        bodyReady: document.body ? document.body.dataset.ready : null,
+        core: typeof window.SchoolAirCore,
+        i18n: typeof window.SchoolAirI18n,
+        scripts: [...document.scripts].map((x) => [x.src, x.readyState || '']),
+        h1: document.querySelector('h1') ? document.querySelector('h1').textContent : null
+      }))()`));
+    } catch (error) {
+      diagnostic = `diagnostic eval failed: ${error.message}`;
+    }
+    throw new Error(`page never became ready: ${diagnostic}; errors: ${this.errors.join(' | ') || 'none'}`);
+  }
+  async frame() {
+    await this.send('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: 1, height: 1, scale: 1 } });
+  }
+  async click(selector) {
+    const box = await this.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null;
+      el.scrollIntoView({ block: 'center' }); const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2; const hit = document.elementFromPoint(x, y);
+      return { x, y, ok: !!hit && (hit === el || el.contains(hit) || hit.contains(el) || (hit.closest('label') && hit.closest('label').contains(el))) }; })()`);
+    if (!box) throw new Error(`no element ${selector}`);
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y });
+    await this.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+    await this.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+    await this.frame();
+    return box.ok;
+  }
+  async setInput(selector, value) {
+    await this.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await this.frame();
+  }
+  async setRoomInput(selector, value, fireChange) {
+    await this.eval(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); el.value = ${JSON.stringify(value)}; el.dispatchEvent(new Event('input', { bubbles: true })); if (${fireChange ? 'true' : 'false'}) el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    await this.frame();
+  }
+  async shot(file, full = false) {
+    const params = { format: 'png' };
+    if (full) {
+      const h = await this.eval('Math.ceil(document.documentElement.scrollHeight)');
+      const w = await this.eval('document.documentElement.clientWidth');
+      params.clip = { x: 0, y: 0, width: Math.min(1600, w), height: h, scale: 1 };
+      params.captureBeyondViewport = true;
+    }
+    const r = await this.send('Page.captureScreenshot', params);
+    writeFileSync(join(OUT, file), Buffer.from(r.data, 'base64'));
+  }
+}
+
+async function openPage(cdp) {
+  const { browserContextId } = await cdp.send('Target.createBrowserContext');
+  const { targetId } = await cdp.send('Target.createTarget', { url: 'about:blank', browserContextId });
+  const { sessionId } = await cdp.send('Target.attachToTarget', { targetId, flatten: true });
+  const page = new Page(cdp, sessionId);
+  await page.send('Page.enable');
+  await page.send('Runtime.enable');
+  await page.send('Log.enable');
+  await page.send('Network.enable');
+  return { page, targetId, browserContextId };
+}
+
+async function closePage(cdp, handle) {
+  try { await cdp.send('Target.closeTarget', { targetId: handle.targetId }); } catch { /* already closed */ }
+  try { await cdp.send('Target.disposeBrowserContext', { browserContextId: handle.browserContextId }); } catch { /* already disposed */ }
+}
+
+function overflowExpression() {
+  return "document.documentElement.scrollWidth <= document.documentElement.clientWidth && document.body.scrollWidth <= document.documentElement.clientWidth";
+}
+
+async function overflowState(page) {
+  return page.eval(`(() => {
+    const vw = document.documentElement.clientWidth;
+    const bad = [];
+    for (const el of document.body.querySelectorAll('*')) {
+      if (el.closest('.table-wrap')) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height) continue;
+      if (r.right > vw + 1 || r.left < -1) {
+        bad.push((el.id || el.className || el.tagName) + ' left=' + Math.round(r.left) + ' right=' + Math.round(r.right));
+      }
+    }
+    return {
+      pass: document.documentElement.scrollWidth <= vw && document.body.scrollWidth <= vw,
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: vw,
+      bad: bad.slice(0, 5),
+    };
+  })()`);
+}
+
+async function layoutChecks(page, tag) {
+  const overflow = await overflowState(page);
+  check(`${tag}: zero horizontal overflow`, overflow.pass, `scrollWidth ${overflow.scrollWidth}, clientWidth ${overflow.clientWidth}; ${overflow.bad.join(', ')}`);
+  const badTargets = await page.eval(`(() => { const bad = [];
+    for (const el of document.querySelectorAll('button, input, select, .seg > span')) {
+      if (!el.offsetParent) continue;
+      const label = el.closest('label');
+      const measured = label && label.contains(el) ? label : el;
+      const r = measured.getBoundingClientRect();
+      if (r.width < 44 || r.height < 44) bad.push((el.id || el.className || el.tagName) + ' ' + Math.round(r.width) + 'x' + Math.round(r.height));
+    }
+    return bad; })()`);
+  check(`${tag}: every interactive control has a 44 px effective touch target`, badTargets.length === 0, badTargets.slice(0, 4).join(', '));
+  const unnamed = await page.eval(`(() => { const bad = [];
+    for (const el of document.querySelectorAll('button, input, select')) {
+      const name = el.getAttribute('aria-label') || (el.labels && el.labels.length && [...el.labels].map((x) => x.textContent.trim()).join(' ')) || el.textContent.trim();
+      if (!name) bad.push(el.id || el.className || el.type || el.tagName);
+    }
+    return bad; })()`);
+  check(`${tag}: every form control and button has an accessible name`, unnamed.length === 0, unnamed.slice(0, 4).join(', '));
+}
+
+async function waitForAppCompute(page) {
+  await new Promise((r) => setTimeout(r, 260));
+  await page.frame();
+}
+
+async function auditDesktop(cdp, base) {
+  const handle = await openPage(cdp);
+  const { page } = handle;
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await page.load(`${base}index.html?desktop=1`);
+  await waitForAppCompute(page);
+
+  check('desktop: page title and h1 render', await page.eval("document.title === 'School Air Action Planner' && document.querySelector('h1').textContent === 'School Air Action Planner'"));
+  check('desktop: eight demonstration rooms render', await page.eval("document.querySelectorAll('#rooms-body tr').length === 8"));
+  check('desktop: wildfire demo computes without needing a click', await page.eval("document.getElementById('m-cost').textContent.includes('1,320') && document.getElementById('m-rooms').textContent.trim() === '3'"));
+  check('desktop: outdoor AQI is the verified 224 Very Unhealthy result', await page.eval("document.getElementById('aqi-value').textContent === '224' && document.getElementById('aqi-cat').textContent === 'Very Unhealthy'"));
+  await layoutChecks(page, 'desktop');
+  check('desktop: allocation chart has accessible vector content', await page.eval("!!document.querySelector('#allocation-chart svg title') && !!document.querySelector('#allocation-chart svg desc') && document.querySelectorAll('#allocation-chart rect').length >= 8"));
+  check('desktop: every allocation-chart label stays inside its SVG viewBox', await page.eval(`(() => { const svg = document.querySelector('#allocation-chart svg'); if (!svg) return false;
+    const width = svg.viewBox.baseVal.width, height = svg.viewBox.baseVal.height;
+    return [...svg.querySelectorAll('text')].every((el) => { const b = el.getBBox(); return b.x >= -1 && b.y >= -1 && b.x + b.width <= width + 1 && b.y + b.height <= height + 1; }); })()`));
+  const clippedInputs = await page.eval(`(() => {
+    const bad = [];
+    for (const el of document.querySelectorAll('#rooms-body input')) {
+      if (el.scrollWidth > el.clientWidth + 1) bad.push((el.value || el.getAttribute('aria-label')) + ' ' + el.scrollWidth + '/' + el.clientWidth);
+    }
+    return bad;
+  })()`);
+  check('desktop: room inventory inputs visibly fit their values', clippedInputs.length === 0, clippedInputs.slice(0, 4).join(', '));
+  check('desktop: existing-filter column follows type and remains visible at desktop width', await page.eval(`(() => {
+    const heads = [...document.querySelectorAll('.room-table thead th')].map((el) => el.textContent.trim());
+    const wrap = document.querySelector('.rooms-card .table-wrap').getBoundingClientRect();
+    const cell = document.querySelector('#rooms-body tr:first-child select[data-room-field="filtration"]').closest('td').getBoundingClientRect();
+    return heads[1] === 'Type' && heads[2] === 'Existing filter' && cell.left >= wrap.left - 1 && cell.right <= wrap.right + 1;
+  })()`));
+  check('desktop: funded impact strip gives a concrete before and after', await page.eval("!document.getElementById('impact-strip').hidden && document.getElementById('impact-copy').textContent.includes('68.2 to 30.6') && document.getElementById('impact-copy').textContent.includes('55.1%')"));
+  check('desktop: high-cost budget overflow is called out', await page.eval("document.getElementById('m-cost-detail').textContent.includes('exceeds this budget by $570')"));
+  check('desktop: exactly one polite live region remains', await page.eval(`document.querySelectorAll('[role="status"]').length === 1 && document.querySelector('[role="status"]').id === 'status-live'`));
+  check('desktop: target result is written in text as well as color', await page.eval("document.getElementById('plan-body').textContent.includes('above target')"));
+  check('desktop: first next-funding portable unit avoids contradictory one-total wording', await page.eval("document.getElementById('next-list').textContent.includes('Add a commercial HEPA unit in Library, about $440') && !document.getElementById('next-list').textContent.includes('Library (1 total)')"));
+  check('desktop: print impact line precedes the strict coverage line', await page.eval("(document.getElementById('s-impact').compareDocumentPosition(document.getElementById('s-coverage')) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0"));
+
+  await page.shot('desktop-en-demo.png', true);
+  const pdfEn = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
+  writeFileSync(join(OUT, 'action-sheet-en.pdf'), Buffer.from(pdfEn.data, 'base64'));
+  const pdfTextEn = Buffer.from(pdfEn.data, 'base64').toString('latin1');
+  const pagesEn = (pdfTextEn.match(/\/Type\s*\/Page[^s]/g) || []).length;
+  check('desktop: printable English proposal renders to one US Letter PDF page', pagesEn === 1, `${pagesEn} pages`);
+
+  await page.click('#lang-toggle');
+  await waitForAppCompute(page);
+  check('desktop: Spanish switch renders Spanish interface text', await page.eval("document.documentElement.lang === 'es' && document.getElementById('rooms-heading').textContent.includes('Inventario')"));
+  check('desktop: Spanish switch keeps the same computed wildfire plan', await page.eval("document.getElementById('m-cost').textContent.includes('1,320') && document.getElementById('m-rooms').textContent.trim() === '3'"));
+  check('desktop: live proof text is localized rather than left in English', await page.eval("document.getElementById('judge-proof-text').textContent.includes('Prueba en vivo')"));
+  const pdfEs = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
+  writeFileSync(join(OUT, 'action-sheet-es.pdf'), Buffer.from(pdfEs.data, 'base64'));
+  const pdfTextEs = Buffer.from(pdfEs.data, 'base64').toString('latin1');
+  const pagesEs = (pdfTextEs.match(/\/Type\s*\/Page[^s]/g) || []).length;
+  check('desktop: printable Spanish proposal renders to one US Letter PDF page', pagesEs === 1, `${pagesEs} pages`);
+  await page.shot('desktop-es-demo.png', true);
+  await page.click('#lang-toggle');
+  await waitForAppCompute(page);
+  check('desktop: switching back restores English', await page.eval("document.documentElement.lang === 'en' && document.querySelector('h1').textContent === 'School Air Action Planner'"));
+
+  const hit = await page.click('#demo-btn');
+  await waitForAppCompute(page);
+  check('desktop: real click on the demo button hits the intended control', hit);
+  check('desktop: demo click recomputes the verified allocation', await page.eval("document.getElementById('m-cost').textContent.includes('1,320')"));
+  await page.eval("document.querySelector('.skip').focus()");
+  await page.frame();
+  const skipHit = await page.click('.skip');
+  await page.frame();
+  check('desktop: skip link moves focus to the results region', skipHit && await page.eval("document.activeElement && document.activeElement.id === 'results'"));
+
+  await page.setInput('#budget-input', '5000');
+  await waitForAppCompute(page);
+  check('desktop: raising the budget to 5000 recomputes a larger portfolio', await page.eval("document.getElementById('m-cost').textContent.includes('4,840') && document.getElementById('m-rooms').textContent.trim() === '7'"));
+  check('desktop: editing a preset scenario selects the Custom preset', await page.eval("document.querySelector('input[name=\"preset\"][value=\"custom\"]').checked && !document.querySelector('input[name=\"preset\"][value=\"wildfire\"]').checked"));
+  check('desktop: ranked purchase table has funded rows', await page.eval("document.querySelectorAll('#plan-body tr').length >= 5 && document.getElementById('plan-body').textContent.includes('Portable classroom')"));
+  check('desktop: ROI comparison names MERV and commercial HEPA', await page.eval("document.getElementById('roi-list').textContent.includes('MERV 13') && document.getElementById('roi-list').textContent.includes('HEPA')"));
+  check('desktop: next-funding recommendations render', await page.eval("document.getElementById('next-list').textContent.length > 30"));
+  check('desktop: next-funding unit count matches the price of one added unit', await page.eval("document.getElementById('next-list').textContent.includes('Add 1 more commercial HEPA unit in Gym (3 total), about $440')"));
+
+  await page.setInput('#pm-number', '38.2');
+  await waitForAppCompute(page);
+  check('desktop: typing a valid PM2.5 number keeps the slider synchronized', await page.eval("document.getElementById('pm-slider').value === '38.2'"));
+  check('desktop: moderate smoke yields a mixed MERV and portable plan', await page.eval("document.getElementById('plan-body').textContent.includes('MERV 13') && document.getElementById('plan-body').textContent.includes('commercial HEPA')"));
+  check('desktop: larger moderate budget reaches the target coverage summary', await page.eval("document.getElementById('m-coverage').textContent.includes('100')"));
+  await page.click('input[name="preset"][value="wildfire"]');
+  await waitForAppCompute(page);
+  check('desktop: clicking the preset after edits restores the wildfire scenario', await page.eval("document.querySelector('input[name=\"preset\"][value=\"wildfire\"]').checked && document.getElementById('m-cost').textContent.includes('1,320') && document.getElementById('pm-number').value === '148.6'"));
+  await page.setInput('#budget-input', '');
+  await waitForAppCompute(page);
+  check('desktop: invalid budget input deselects every named preset', await page.eval("document.querySelector('input[name=\"preset\"][value=\"custom\"]').checked && !document.querySelector('input[name=\"preset\"][value=\"wildfire\"]').checked"));
+  await page.setInput('#budget-input', '1500');
+  await waitForAppCompute(page);
+  await page.setInput('#pm-number', '148.6');
+  await waitForAppCompute(page);
+  check('desktop: restoring valid preset values selects Wildfire even when PM2.5 is typed', await page.eval("document.querySelector('input[name=\"preset\"][value=\"wildfire\"]').checked"));
+
+  const areaInput = '#rooms-body tr:first-child input[data-room-field="areaSqFt"]';
+  await page.setRoomInput(areaInput, '30000', false);
+  await waitForAppCompute(page);
+  check('desktop: out-of-range room input is marked invalid before commit', await page.eval(`document.querySelector(${JSON.stringify(areaInput)}).getAttribute('aria-invalid') === 'true' && !document.getElementById('rooms-error').hidden`));
+  await page.setRoomInput(areaInput, '30000', true);
+  await waitForAppCompute(page);
+  check('desktop: leaving an out-of-range room input writes back the bounded model value', await page.eval(`(() => { const el = document.querySelector(${JSON.stringify(areaInput)}); el.focus(); return el.value === '20000' && el.getAttribute('aria-invalid') === 'false' && document.getElementById('rooms-error').hidden && el.scrollWidth <= el.clientWidth + 1; })()`));
+
+  await page.setInput('#rooms-body tr:first-child input[data-room-field="name"]', 'Science wing');
+  await waitForAppCompute(page);
+  check('desktop: renaming a room updates the remove button accessible name', await page.eval("document.querySelector('#rooms-body tr:first-child [data-remove-index]').getAttribute('aria-label').includes('Science wing')"));
+
+  await page.click('#add-room-btn');
+  await waitForAppCompute(page);
+  check('desktop: add room appends a ninth editable row', await page.eval("document.querySelectorAll('#rooms-body tr').length === 9"));
+  await page.click('#rooms-body tr:first-child [data-remove-index]');
+  await waitForAppCompute(page);
+  check('desktop: remove room returns the inventory to eight rows', await page.eval("document.querySelectorAll('#rooms-body tr').length === 8"));
+  check('desktop: remove room moves keyboard focus to the remove button now at the same row', await page.eval("document.activeElement && document.activeElement.matches('[data-remove-index=\"0\"]')"));
+
+  await page.setInput('#pm-number', '');
+  await waitForAppCompute(page);
+  check('desktop: invalid input uses a generic highlighted-input message', await page.eval("!document.getElementById('results-invalid').hidden && document.getElementById('results-invalid').textContent.includes('highlighted inputs')"));
+  check('desktop: invalid input disables print and CSV export', await page.eval("document.getElementById('print-btn').disabled && document.getElementById('csv-btn').disabled && document.getElementById('sheet').getAttribute('data-invalid') === 'true' && document.getElementById('judge-proof-text').textContent.includes('Enter valid inputs')"));
+  await page.setInput('#pm-number', '38.27');
+  await waitForAppCompute(page);
+  check('desktop: valid input restores print and CSV export', await page.eval("!document.getElementById('print-btn').disabled && !document.getElementById('csv-btn').disabled && !document.getElementById('sheet').hasAttribute('data-invalid')"));
+
+  await page.eval(`(() => {
+    window.__csvCapture = '';
+    window.__csvPrefix = [];
+    window.__csvName = '';
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => {
+      blob.arrayBuffer().then((buffer) => {
+        window.__csvPrefix = Array.from(new Uint8Array(buffer.slice(0, 3)));
+        return blob.text();
+      }).then((text) => { window.__csvCapture = text; });
+      return createObjectURL(blob);
+    };
+    const anchorClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function clickCapture() {
+      if (this.download) {
+        window.__csvName = this.download;
+        return undefined;
+      }
+      return anchorClick.call(this);
+    };
+  })()`);
+  await page.click('#csv-btn');
+  await waitForAppCompute(page);
+  let csvText = '';
+  for (let attempt = 0; attempt < 10 && !csvText; attempt += 1) {
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 120));
+    csvText = await page.eval('window.__csvCapture');
+  }
+  const csvPrefix = await page.eval('window.__csvPrefix');
+  check('desktop: CSV export has BOM, distinct exposure names, scenario metadata and honesty caveat', Boolean(csvText && Array.isArray(csvPrefix) && csvPrefix.join(',') === '239,187,191' && csvText.includes('outdoor_pm25_input,38.27') && csvText.includes('outdoor_pm25_aqi_truncated,38.2') && csvText.includes('cost_case') && csvText.includes('raw_exposure_reduction_index') && csvText.includes('threshold_exposure_reduction_index') && csvText.includes('Modeled planning estimates only')), csvText ? `${csvText.length} bytes, prefix ${csvPrefix}` : 'capture empty');
+  check('desktop: CSV export uses the expected download name', await page.eval("window.__csvName === 'school-air-budget-plan.csv'"));
+  check('desktop: CSV export click produces no page error', page.errors.length === 0, page.errors.join(' | '));
+
+  check('desktop: zero console and page errors', page.errors.length === 0, page.errors.join(' | '));
+  const foreign = page.requests.filter((u) => !u.startsWith(new URL(base).origin) && !u.startsWith('data:') && !u.startsWith('blob:'));
+  check('desktop: zero requests leave the local origin', foreign.length === 0, foreign.slice(0, 3).join(', '));
+  await closePage(cdp, handle);
+}
+
+async function auditLargePrint(cdp, base) {
+  const handle = await openPage(cdp);
+  const { page } = handle;
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  const scenario = Core.defaultScenario();
+  scenario.outdoorPm25 = 38.2;
+  scenario.budget = Core.MAX_BUDGET;
+  const extras = [
+    { name: 'Music room', type: 'music' },
+    { name: 'Science classroom', type: 'classroom' },
+    { name: 'Front office', type: 'office' },
+    { name: 'Portable classroom C', type: 'portable' },
+  ];
+  for (const extra of extras) {
+    const preset = Core.ROOM_TYPES[extra.type];
+    scenario.rooms.push({
+      name: extra.name,
+      type: extra.type,
+      areaSqFt: preset.areaSqFt,
+      ceilingFt: preset.ceilingFt,
+      students: preset.students,
+      occupiedHours: preset.occupiedHours,
+      filtration: 'merv8',
+    });
+  }
+  const hash = Core.encodeScenarioHash(scenario, 'en');
+  await page.load(`${base}index.html?largeprint=1#${hash}`);
+  await waitForAppCompute(page);
+  check('large print: twelve-room shared scenario renders twelve rows', await page.eval("document.querySelectorAll('#rooms-body tr').length === 12"));
+  check('large print: every twelve-room row receives funding at the maximum budget', await page.eval("document.getElementById('m-rooms').textContent.trim() === '12'"));
+  const pdf = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
+  writeFileSync(join(OUT, 'action-sheet-12room-en.pdf'), Buffer.from(pdf.data, 'base64'));
+  const text = Buffer.from(pdf.data, 'base64').toString('latin1');
+  const pages = (text.match(/\/Type\s*\/Page[^s]/g) || []).length;
+  check('large print: twelve funded rows still render to one printable US Letter page', pages === 1, `${pages} pages`);
+  check('large print: zero console and page errors', page.errors.length === 0, page.errors.join(' | '));
+  await closePage(cdp, handle);
+}
+
+async function auditTargetRounding(cdp, base) {
+  const handle = await openPage(cdp);
+  const { page } = handle;
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  const scenario = Core.defaultScenario();
+  scenario.outdoorPm25 = 53.8;
+  scenario.budget = 5000;
+  await page.load(`${base}index.html?rounding=1#${Core.encodeScenarioHash(scenario, 'en')}`);
+  await waitForAppCompute(page);
+  check('target rounding: 9.0042 does not display as 9.00 above target', await page.eval(`[...document.querySelectorAll('#plan-body tr')].some((row) => row.textContent.includes('Library') && row.textContent.includes('9.01 µg/m³, above target'))`), await page.eval("document.getElementById('plan-body').textContent.slice(0, 220)"));
+  check('target rounding: zero console and page errors', page.errors.length === 0, page.errors.join(' | '));
+  await closePage(cdp, handle);
+}
+
+async function auditMobile(cdp, base) {
+  const handle = await openPage(cdp);
+  const { page } = handle;
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+  await page.load(`${base}index.html?mobile=1`);
+  await waitForAppCompute(page);
+  check('mobile: page renders at phone size', await page.eval("document.querySelector('h1').getBoundingClientRect().width > 100"));
+  check('mobile: demo allocation computes', await page.eval("document.getElementById('m-cost').textContent.includes('1,320')"));
+  await layoutChecks(page, 'mobile');
+  check('mobile: room inventory uses an internal scroll region rather than page overflow', await page.eval("document.querySelector('.rooms-card .table-wrap').scrollWidth > document.querySelector('.rooms-card .table-wrap').clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+  await page.shot('mobile-en-top.png', false);
+  await page.eval("document.getElementById('results').scrollIntoView({ block: 'start' })");
+  await page.frame();
+  await page.shot('mobile-en-results.png', false);
+  await page.click('#demo-btn');
+  await waitForAppCompute(page);
+  check('mobile: real click still recomputes without errors', await page.eval("document.getElementById('m-cost').textContent.includes('1,320')"));
+  check('mobile: zero console and page errors', page.errors.length === 0, page.errors.join(' | '));
+  await closePage(cdp, handle);
+}
+
+async function auditFileUrl(cdp) {
+  const handle = await openPage(cdp);
+  const { page } = handle;
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  const fileUrl = pathToFileURL(join(ROOT, 'index.html')).href;
+  await page.load(fileUrl);
+  await waitForAppCompute(page);
+  check('file:// page loads and computes the demo allocation', await page.eval("document.getElementById('m-cost').textContent.includes('1,320')"));
+  check('file:// scripts render the room inventory', await page.eval("document.querySelectorAll('#rooms-body tr').length === 8"));
+  const overflow = await overflowState(page);
+  check('file:// zero horizontal overflow', overflow.pass, `scrollWidth ${overflow.scrollWidth}, clientWidth ${overflow.clientWidth}; ${overflow.bad.join(', ')}`);
+  await page.setInput('#budget-input', '2500');
+  await waitForAppCompute(page);
+  check('file:// editing the budget recomputes the allocation', await page.eval("document.getElementById('m-cost').textContent.includes('2,472')"));
+  check('file:// zero console and page errors', page.errors.length === 0, page.errors.join(' | '));
+  await closePage(cdp, handle);
+}
+
+async function auditOffline(cdp, base) {
+  const handle = await openPage(cdp);
+  const { page } = handle;
+  await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+  await page.load(`${base}index.html?offline=install`);
+  await waitForAppCompute(page);
+  let registered = false;
+  for (let i = 0; i < 60; i += 1) {
+    registered = await page.eval("navigator.serviceWorker ? navigator.serviceWorker.getRegistrations().then((x) => x.length > 0) : false");
+    if (registered) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  check('service worker registers over static HTTP', registered);
+  if (registered) {
+    await page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 1, uploadThroughput: 1 });
+    const errorsBefore = page.errors.length;
+    try {
+      await page.reload();
+      await waitForAppCompute(page);
+      check('offline reload computes the allocation from the service-worker cache', await page.eval("document.getElementById('m-cost').textContent.includes('1,320')"));
+    } catch (error) {
+      check('offline reload computes the allocation from the service-worker cache', false, error.message);
+    }
+    await page.send('Network.emulateNetworkConditions', { offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    const newErrors = page.errors.slice(errorsBefore).filter((x) => !/ERR_INTERNET_DISCONNECTED|network connection was lost/i.test(x));
+    check('offline reload adds no application console or page errors', newErrors.length === 0, newErrors.join(' | '));
+  }
+  await closePage(cdp, handle);
+}
+
+function copyArtifacts() {
+  if (!UPDATE_ARTIFACTS) return;
+  const dest = join(ROOT, 'docs', 'evidence');
+  mkdirSync(dest, { recursive: true });
+  for (const file of ['desktop-en-demo.png', 'desktop-es-demo.png', 'mobile-en-top.png', 'mobile-en-results.png', 'action-sheet-en.pdf', 'action-sheet-es.pdf', 'action-sheet-12room-en.pdf']) {
+    const src = join(OUT, file);
+    if (existsSync(src)) copyFileSync(src, join(dest, file));
+  }
+}
+
+(async function main() {
+  await waitForCoolMachine();
+  if (!existsSync(CHROME)) throw new Error(`Chromium or Chrome not found at ${CHROME}`);
+  const server = await startServer();
+  let failed = false;
+  try {
+    const port = server.address().port;
+    const base = `http://127.0.0.1:${port}/`;
+    const ws = await launchChrome();
+    const cdp = await Cdp.connect(ws);
+    await auditDesktop(cdp, base);
+    await auditLargePrint(cdp, base);
+    await auditTargetRounding(cdp, base);
+    await auditMobile(cdp, base);
+    await auditFileUrl(cdp);
+    await auditOffline(cdp, base);
+  } catch (error) {
+    failed = true;
+    console.error(`AUDIT ERROR  ${error && error.stack ? error.stack : error}`);
+  } finally {
+    copyArtifacts();
+    await cleanup();
+    await new Promise((r) => server.close(r));
+  }
+  const failures = results.filter((r) => !r.pass);
+  const passes = results.length - failures.length;
+  for (const failure of failures) console.error(`FAILED CHECK  ${failure.name}`);
+  console.log(`BROWSER AUDIT  ${passes} of ${results.length} checks passed`);
+  const readme = readFileSync(join(ROOT, 'README.md'), 'utf8');
+  const readmeCount = readme.match(/Browser audit: (\d+) of (\d+) checks pass/);
+  const countMatches = readmeCount && Number(readmeCount[1]) === passes && Number(readmeCount[2]) === results.length;
+  if (!countMatches) {
+    console.error(`README COUNT ERROR  browser count does not match ${passes} of ${results.length}`);
+    process.exitCode = 1;
+  }
+  if (failed || failures.length) process.exitCode = 1;
+}());

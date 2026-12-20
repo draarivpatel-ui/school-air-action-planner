@@ -1,117 +1,134 @@
 # School Air Action Planner
 
-A no-login browser tool that helps a school nurse, teacher, coach or facilities lead turn one outdoor PM2.5 reading into three answers:
+A no-login, zero-dependency browser prototype that turns one outdoor PM2.5 value, a campus room inventory and a fixed clean-air grant budget into a ranked school-wide funding plan.
 
-1. **Outdoor activity decision.** The EPA 2024 PM2.5 AQI category, the AQI number, and plain guidance for all students, for students with asthma or other sensitivities, and for athletics and PE.
-2. **Modeled indoor air.** What a well-mixed box model projects for one room with the air cleaners off and on, the clean air changes per hour they add, and a two-hour chart of the drop.
-3. **Sizing and budget.** The smallest number of the chosen cleaner type that reaches 5 clean air changes per hour and keeps modeled indoor PM2.5 at or below 9.0 µg/m³, with a low to high upfront cost, yearly filter cost and first-year cost per student.
+It is built for the budget question a nurse, teacher, PTA member, coach or facilities lead faces before smoke season: which rooms should receive the first dollars, and what should the school buy first?
 
-One click prints a single US Letter **School Air Action Sheet** in English or Spanish.
+![Desktop view of the wildfire smoke demonstration](docs/evidence/desktop-en-demo.png)
 
-**Live demo:** [https://aariv.xyz/school-air-action-planner/](https://aariv.xyz/school-air-action-planner/)
+## What it does
 
-**Submission guide:** [DEVPOST_SUBMISSION.md](DEVPOST_SUBMISSION.md)
-
-![Desktop view after the wildfire demo](docs/evidence/desktop-en-demo.png)
-
-## Try it
-
-Press **Run wildfire classroom demo**. The page loads a fixed sample: outdoor PM2.5 148.6 µg/m³, a portable classroom with 30 students and two Corsi-Rosenthal boxes. Then change any of the three inputs:
-
-| Input | Range |
-| --- | --- |
-| Outdoor PM2.5 | 0 to 500 µg/m³; the slider gives each AQI category an equal share of the track, with the EPA 2024 breakpoints marked |
-| Classroom | Portable, standard or gym/cafeteria preset; floor area, ceiling height and student count are editable |
-| Air cleaners | Corsi-Rosenthal box, mid-size HEPA or commercial HEPA; 0 to 6 units |
-
-Every result recalculates as you type, drag or press arrow keys. The language button switches every label, result and the print sheet between English and Spanish. The chosen language and inputs are kept in the URL hash (so a link reproduces the scenario) and in localStorage.
+1. **Allocates a school-wide budget.** Eight demonstration rooms are included: classrooms, portable classrooms, a nurse office, library, cafeteria and gym. Room type, size, ceiling height, students, occupied hours and existing filtration are editable. Up to 12 rooms can be entered.
+2. **Compares realistic interventions.** The action menu includes MERV 13 filter upgrades where mechanical filtration exists, one to four commercial portable HEPA units per room, and optional box-fan filter kits. Box-fan kits are off by default because some districts do not allow them.
+3. **Optimizes exactly.** For each room the planner evaluates a finite menu of action packages. It then solves the resulting multiple-choice knapsack problem exactly in whole dollars with dynamic programming. The objective is the largest reduction in unweighted student-hours of exposure above the 9.0 µg/m³ Good threshold. It does not rank medical sensitivity, so nurse-office and high-risk occupancy decisions still need local review.
+4. **Explains the return on each dollar.** The results show the ranked purchase plan, cost, modeled final PM2.5, exposure benefit and ROI per `$1,000`, plus the best single additions if more funding arrives.
+5. **Shows target coverage.** It reports the share of student-hours modeled at or below 9.0 µg/m³ before and after funding, and the estimated cost to reach that target everywhere when it is possible within the modeled equipment limits.
+6. **Exports the decision.** One click downloads a CSV with formula-injection escaping. Another opens a one-page US Letter budget proposal for a PTA, principal, school board or facilities conversation.
+7. **Works in English and Spanish.** Interface text, results and the print proposal switch languages together. The CSV keeps stable machine-readable English headers, includes scenario metadata and a UTF-8 BOM for spreadsheet compatibility, and uses formula-injection escaping. Room names are user data and stay as entered.
 
 ## Quick start
 
-No build step and no dependencies.
+No build step, install step, account or dependency is required.
+
+Directly opening `index.html` also works in Chromium-based browsers because the app uses classic relative scripts rather than ES modules.
+
+For static HTTP testing:
 
 ```sh
 python3 -m http.server 8000
 # open http://localhost:8000/
 ```
 
-The same server command is available as `npm start`.
+The same server command is available as `npm start`. Static hosting needs no generation step; `.nojekyll` is included.
 
-ES modules do not load from `file://`, so open it through any static server.
+## Try the judge demo
 
-## Honest scope
+The page opens on the wildfire smoke demonstration: outdoor PM2.5 148.6 µg/m³ and a `$1,500` middle-case first-year budget. In the verified model run it allocates `$1,320` across three rooms, chooses three commercial HEPA units and reports a 26,715 point reduction in the threshold-weighted exposure index. The AQI readout is 224, Very Unhealthy, under the EPA 2024 PM2.5 breakpoints.
 
-These four labels sit beside the results and on the printed sheet:
+Useful comparison cases:
 
-- Modeled projection, not a live sensor feed.
-- Screening aid only; not medical advice.
-- Verify emergency decisions against district policy and local public-health guidance.
-- Sample data are fixed demonstration data unless you enter new values.
+- Moderate smoke, PM2.5 38.2 and `$1,500`: a mixed MERV 13 and portable HEPA allocation.
+- Moderate smoke, PM2.5 38.2 and `$5,000`: all eight demonstration rooms reach the modeled target, spending `$4,946` in the middle case.
+- Wildfire smoke, PM2.5 148.6 and `$5,000`: seven rooms receive portable HEPA funding, spending `$4,840` in the middle case.
 
-What it is not:
+These are demonstration outputs, not claims about a real campus.
 
-- It reads no sensor or API. It takes one PM2.5 value and does not compute the EPA NowCast.
-- It models PM2.5 only. Ozone and other pollutants are out of scope.
-- The activity wording is a planning summary keyed to each AQI category. It is not an official EPA script.
-- It has not been piloted in a school. No outcome or adoption is claimed.
+## Model and assumptions
 
-## The model
+Each room is a well-mixed screening volume at steady state:
 
-One well-mixed room at steady state with a constant outdoor level:
-
-```
-indoor PM2.5 = P × a × outdoor PM2.5 / (a + k + e_building + e_cleaners)
-e_cleaners   = units × CADR (cfm) × 60 / room volume (ft³)
+```text
+indoor PM2.5 = P x outdoor air changes x outdoor PM2.5 / total removal changes
+total removal changes = outdoor air changes + deposition + mechanical filtration + portable clean air
 ```
 
 | Assumption | Value |
 | --- | --- |
+| PM2.5 target | 9.0 µg/m³ |
 | Penetration factor P | 0.8 |
-| Indoor settling k | 0.2 per hour |
-| Outdoor air changes a | portable 1.0, standard 0.6, gym/cafeteria 0.5 per hour |
-| Building filter clean air changes | portable 0.5, standard 1.0, gym/cafeteria 0.5 per hour |
-| Clean air delivery per unit | Corsi-Rosenthal box 380 cfm, mid-size HEPA 250 cfm, commercial HEPA 650 cfm (fresh filters) |
-| Unit price | box `$70` to `$130`, mid-size HEPA `$250` to `$450`, commercial HEPA `$800` to `$1,500` |
-| Filters per year | box `$50` to `$100`, mid-size HEPA `$60` to `$140`, commercial HEPA `$150` to `$300` |
+| Indoor deposition | 0.2 air changes per hour |
+| Commercial HEPA unit | 450 cfm, up to 4 per room |
+| Box-fan filter kit | 260 cfm, up to 2 per room, only when enabled |
+| MERV 13 upgrade | Available only for rooms marked MERV 8 or unknown |
+| Outdoor air changes | 0.5 to 1.0 per hour by room type |
+| Existing mechanical clean air | 0.45 to 1.2 system air changes times the filter factor |
 
-All of these are stated engineering assumptions for planning, not measurements from a real school and not price quotes. The chart starts from the cleaners-off level and follows the exact exponential solution toward the cleaners-on level. When even 40 units of the chosen type cannot reach both targets (a gym in hazardous smoke, for example), the page says so instead of showing a false count.
+Planning costs scale with floor area for MERV upgrades. In the middle case the formula is `$200` plus `$0.08` per square foot for the first year and `$100` plus `$0.04` per square foot annually. Commercial HEPA units use low, middle and high first-year planning costs of `$320`, `$440` and `$690`, with middle recurring filter cost `$90` per year. Box-fan kits use `$120`, `$160` and `$230` first-year planning costs, with middle recurring cost `$70` per year. These are editable assumptions in `js/core.js`, not quotes.
 
-AQI categories use the EPA 2024 revised PM2.5 breakpoints: Good 0 to 9.0, Moderate 9.1 to 35.4, Unhealthy for Sensitive Groups 35.5 to 55.4, Unhealthy 55.5 to 125.4, Very Unhealthy 125.5 to 225.4, Hazardous 225.5 to 325.4 (AQI 301 to 500). Above 325.4 the page reports "500+" and says the value is above the top of the scale. Concentrations are truncated to 0.1 before lookup.
+AQI categories use the EPA 2024 revised PM2.5 breakpoints. Concentrations are truncated to 0.1 µg/m³ before lookup. Above 325.4 µg/m³ the app reports `500+` rather than inventing a larger index.
 
-## Privacy and offline
+## Honest scope
 
-- One static page and local ES modules. No fonts, CDNs, analytics, cookies, login or server calls.
-- A strict Content-Security-Policy meta tag: `default-src 'none'`, scripts and styles only from the same origin, `connect-src 'none'`.
-- All text reaches the page through `textContent` or SVG text nodes. No HTML strings are parsed.
-- No student, staff, health or location data is collected or stored. localStorage holds only the language and the seven input values.
+These boundaries appear in the app and on the printed proposal:
+
+- Modeled projection, not a live sensor feed or a measurement.
+- Screening aid only. It is not medical advice and does not measure health outcomes.
+- Verify emergency decisions, HVAC changes, electrical load, noise, procurement and placement with district policy, qualified staff and local public-health guidance.
+- Demonstration rooms and costs are planning inputs. The prototype has not been piloted in a school.
+
+What it does not do:
+
+- It does not read a sensor, API, camera, GPS or account.
+- It does not compute the EPA NowCast. It uses one user-entered PM2.5 value.
+- It models PM2.5 only. Ozone, carbon dioxide, wildfire smoke chemistry, humidity, noise, electrical capacity and ventilation system compatibility are outside the model.
+- It does not claim adoption, outcome data, school pilots, partnerships or measurements.
+- It is not a substitute for a licensed HVAC, public-health or emergency-planning professional.
+
+## AI assistance disclosure
+
+AI coding assistants helped design, implement and test this prototype as an explicitly AI-assisted contest prototype. The project makes no fabricated claim of human testers, school deployment, measured outcomes, users, partners or pilot data.
+
+## Privacy and offline behavior
+
+- No fonts, CDNs, analytics, cookies, login, server calls or external runtime URLs.
+- A strict Content-Security-Policy meta tag uses `default-src 'none'`, same-origin classic scripts and styles, `connect-src 'none'` and `worker-src 'self'`.
+- All dynamic text is written with `textContent` or SVG text nodes. There is no `innerHTML`, HTML parser injection, `eval` or remote executable content.
+- localStorage holds only the language and scenario values. The URL hash can reproduce a scenario locally.
+- `sw.js` precaches the static assets with `cache: 'reload'` requests, handles only same-origin GET requests, refreshes them network-first while online and falls back to the cache offline. Cache cleanup is scoped to this app's cache prefix.
+- The audit uses a fresh isolated browser context for each page lane and removes its throwaway profile afterward.
 
 ## Files
 
 | Path | Purpose |
 | --- | --- |
-| `index.html` | The page and the hidden print sheet |
-| `styles.css` | Screen, phone and one-page print styles |
-| `js/epa-aqi.mjs` | EPA 2024 PM2.5 AQI, input guards, outdoor decision keys, slider scale |
-| `js/box-model.mjs` | Mass-balance model, unit sizing, budget |
-| `js/i18n.mjs` | English and Spanish strings with matching keys, number and money formats |
-| `js/state.mjs` | Presets and URL hash encoding |
-| `js/self-check.mjs` | The in-page self-test (footer button) |
-| `js/app.mjs` | DOM wiring, SVG chart, print sheet |
-| `tests/*.test.mjs` | Node unit tests |
-| `tests/browser-audit.mjs` | Headless Chrome audit |
+| `index.html` | The application page and hidden print proposal |
+| `styles.css` | Responsive screen, reduced-motion and US Letter print styles |
+| `js/core.js` | AQI conversion, room physics, costs, exact optimizer, CSV and state serialization |
+| `js/i18n.js` | English and Spanish dictionaries with placeholder parity |
+| `js/app.js` | DOM rendering, editable inventory, SVG chart, CSV download and print sheet |
+| `sw.js` | Offline precache, network-first refresh and same-origin fetch handling |
+| `tests/core.test.js` | Model, optimizer, state and scenario tests |
+| `tests/csv.test.js` | CSV escaping and determinism tests |
+| `tests/i18n.test.js` | Translation completeness tests |
+| `tests/static.test.js` | CSP, offline, accessibility, privacy and formatting tests |
+| `tests/browser-audit.js` | Headless Chromium desktop, mobile, file, print and offline audit |
+| `scripts/check.js` | Dependency-free project consistency checker |
+| `scripts/run-tests.js` | Test runner wrapper that verifies the README test count against the live run |
+| `docs/evidence/` | Regenerated desktop, mobile and printable-proposal evidence |
 
 ## Verification
 
 ```sh
-npm test                 # node --test --test-concurrency=1
-node tests/browser-audit.mjs
+npm test
+npm run check
+node tests/browser-audit.js
 ```
 
-**Unit tests: 212 of 212 pass.** They cover both edges of every EPA 2024 category, a sweep of every 0.1 step from 0 to 500, truncation, beyond-index handling, NaN, Infinity, negative, empty and huge inputs, the mass balance against hand-derived values, the exponential decay, the sizing rule (the recommended count meets both targets and one fewer does not), budget math, a deterministic fuzz of the planner, English and Spanish key and placeholder parity, URL hash round trips and hostile hashes, the CSP and offline rules, labels and touch-target CSS, token contrast ratios, the print rules, the honesty labels, the social preview card and a byte scan for dashes and private paths.
+**Node tests: 142 of 142 pass.** They cover EPA category edges, truncation, hostile input validation, hand-derived room physics, MERV availability, optional box-fan packages, brute-force agreement across deterministic optimizer fuzz cases, zero and clean-air edge cases, demonstration portfolios, determinism, invalid-input withholding, hostile room names, invisible and bidirectional character stripping, state hash round trips, cost cases, CSV formula-injection escaping, CRLF output, just-missed target rounding, translation parity, CSP rules, external URL bans, classic `file://` script loading, service-worker inventory, HTML safety, labels, touch-target CSS, contrast tokens, print rules, honesty labels, dash scanning and private-path scanning.
 
-**Browser audit: 242 of 242 checks pass** in a throwaway headless Chrome with an empty profile, which is deleted afterward. At 1440 by 900, 820 by 1180 and 390 by 844 it clicks the demo with real pointer events, changes all three controls by click and arrow key, switches to Spanish, reloads, and checks the results, overflow, 44 px touch targets, accessible names, rendered text contrast, console errors, CSP violations and that no request leaves the local origin. It repeats the demo under `prefers-reduced-motion: reduce`, runs the in-page self-test, renders the hazardous beyond-index case on desktop and phone (500+, the capped no-recommendation result and reference-estimate cost wording), and prints the action sheet to PDF in English and Spanish for the demo, the longest worst case, and the Orange and Red asthma-precaution cases, checking that each is exactly one US Letter page and that the last disclosure fits. It also loads language-only and missing-PM shared links, rejects non-decimal PM2.5 literals, verifies that rapid slider input rate limits hash writes while still saving the final state, and checks every SVG text bounding box in English and Spanish demo and worst-case gym charts.
+**Browser audit: 74 of 74 checks pass** in throwaway headless Chromium profiles at 1280 by 800 and 390 by 844. It verifies the demo allocation, EPA 224 Very Unhealthy result, zero horizontal overflow, 44 px effective touch targets, accessible names, SVG label bounds, inventory input visibility, the visible filter column next to room type, real button clicks, skip-link focus movement, PM number and slider synchronization, preset deselection, reset and typed-value handling, budget recomputation, ranked purchases, ROI, first-unit and added-unit funding wording, room-input validation and writeback, add/remove-room behavior, same-row keyboard focus retention, invalid-input export blocking, moderate-smoke target coverage, target-boundary display precision, distinct raw and threshold CSV metric names, real CSV Blob bytes including the UTF-8 BOM and scenario metadata, one-page English and Spanish print PDFs, a one-page twelve-room print stress case, zero console and page errors, zero foreign requests, phone layout, direct `file://` loading, service-worker registration and offline recomputation from the cache.
 
-Sample output: [English action sheet](docs/evidence/action-sheet-en.pdf), [Spanish action sheet](docs/evidence/action-sheet-es.pdf).
+Sample output: [English budget proposal](docs/evidence/action-sheet-en.pdf), [Spanish budget proposal](docs/evidence/action-sheet-es.pdf), [twelve-room budget proposal](docs/evidence/action-sheet-12room-en.pdf), [mobile results](docs/evidence/mobile-en-results.png).
 
 ## License
 

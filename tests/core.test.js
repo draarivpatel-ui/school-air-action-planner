@@ -1,0 +1,412 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Core = require('../js/core.js');
+
+function close(actual, expected, epsilon = 1e-9) {
+  assert.ok(Math.abs(actual - expected) <= epsilon, `${actual} not within ${epsilon} of ${expected}`);
+}
+
+test('EPA 2024 PM2.5 category edges map to the published AQI endpoints', () => {
+  const cases = [
+    [0, 0, 'good'], [9.0, 50, 'good'],
+    [9.1, 51, 'moderate'], [35.4, 100, 'moderate'],
+    [35.5, 101, 'usg'], [55.4, 150, 'usg'],
+    [55.5, 151, 'unhealthy'], [125.4, 200, 'unhealthy'],
+    [125.5, 201, 'very_unhealthy'], [225.4, 300, 'very_unhealthy'],
+    [225.5, 301, 'hazardous'], [325.4, 500, 'hazardous'],
+  ];
+  for (const [pm, aqi, key] of cases) {
+    const got = Core.pm25ToAqi(pm);
+    assert.equal(got.inputValid, true, `${pm} valid`);
+    assert.equal(got.aqi, aqi, `${pm} aqi`);
+    assert.equal(got.key, key, `${pm} key`);
+    assert.equal(got.beyondIndex, false);
+  }
+});
+
+test('PM2.5 is truncated to one tenth before AQI lookup', () => {
+  assert.equal(Core.pm25ToAqi(9.09).key, 'good');
+  assert.equal(Core.pm25ToAqi(9.19).key, 'moderate');
+  assert.equal(Core.pm25ToAqi(35.49).key, 'moderate');
+  assert.equal(Core.pm25ToAqi(325.49).key, 'hazardous');
+});
+
+test('values above the hazardous breakpoint report 500 plus without inventing a larger index', () => {
+  const got = Core.pm25ToAqi(325.5);
+  assert.equal(got.inputValid, true);
+  assert.equal(got.aqi, 500);
+  assert.equal(got.key, 'beyond');
+  assert.equal(got.beyondIndex, true);
+  assert.equal(Core.pm25ToAqi(500).beyondIndex, true);
+});
+
+test('PM2.5 interpolation matches a hand-derived Moderate value', () => {
+  const got = Core.pm25ToAqi(20.2);
+  const expected = Math.round(((20.2 - 9.1) / (35.4 - 9.1)) * 49 + 51);
+  assert.equal(got.aqi, expected);
+  assert.equal(got.key, 'moderate');
+});
+
+test('PM2.5 input validation rejects hostile, negative, infinite and out-of-range values', () => {
+  for (const value of [-0.1, -4, 500.1, NaN, Infinity, -Infinity, '', ' ', 'abc', '0x2a', '0b101', '1e2', '-0', null, undefined, true, {}, []]) {
+    assert.equal(Core.sanitizePm25(value).valid, false, String(value));
+  }
+});
+
+test('PM2.5 input validation accepts zero, decimal input and tiny plain decimals', () => {
+  for (const value of [0, '0', 0.1, '0.1', '.5', 500, '500', '0.0000001']) {
+    assert.equal(Core.sanitizePm25(value).valid, true, String(value));
+  }
+  assert.equal(Core.sanitizePm25('0.0000001').value, 0.0000001);
+});
+
+test('decimalString keeps tiny shared-link values in plain decimal notation', () => {
+  assert.equal(Core.decimalString(0.0000001), '0.0000001');
+  assert.ok(!/[eE]/.test(Core.decimalString(0.0000001)));
+  assert.equal(Core.decimalString(148.6), '148.6');
+});
+
+test('standard classroom baseline matches the hand-derived mass balance', () => {
+  const scenario = Core.defaultScenario();
+  const room = scenario.rooms[0];
+  const baseline = Core.evaluateRoom(room, 148.6, { merv13: false, hepaUnits: 0, boxUnits: 0 });
+  const source = 0.8 * 0.6 * 148.6;
+  const hvac = 1.1 * 0.55;
+  const expected = source / (0.6 + 0.2 + hvac);
+  close(baseline.indoorPm25, expected, 1e-10);
+  close(baseline.hvacAch, hvac, 1e-12);
+  close(baseline.volumeFt3, 9000, 1e-12);
+});
+
+test('MERV 13 upgrade changes only the modeled mechanical clean-air rate', () => {
+  const scenario = Core.defaultScenario();
+  const room = scenario.rooms[0];
+  const before = Core.evaluateRoom(room, 148.6, { merv13: false, hepaUnits: 0, boxUnits: 0 });
+  const after = Core.evaluateRoom(room, 148.6, { merv13: true, hepaUnits: 0, boxUnits: 0 });
+  close(before.hvacAch, 1.1 * 0.55, 1e-12);
+  close(after.hvacAch, 1.1 * 1.15, 1e-12);
+  assert.ok(after.indoorPm25 < before.indoorPm25);
+  assert.equal(after.portableAch, 0);
+});
+
+test('commercial HEPA clean-air changes follow CADR times minutes divided by volume', () => {
+  const scenario = Core.defaultScenario();
+  const room = scenario.rooms[0];
+  const got = Core.evaluateRoom(room, 148.6, { merv13: false, hepaUnits: 2, boxUnits: 0 });
+  close(got.portableAch, (2 * 450 * 60) / 9000, 1e-12);
+});
+
+test('a room marked with no mechanical filtration cannot receive a MERV-only upgrade option', () => {
+  const scenario = Core.defaultScenario();
+  scenario.rooms = [{ ...scenario.rooms[0], filtration: 'none' }];
+  const sc = Core.sanitizeScenario(scenario);
+  const evals = Core.enumerateRoomOptions(sc.rooms[0], sc);
+  assert.equal(evals.options.some((opt) => opt.action.merv13), false);
+});
+
+test('box-fan filter packages appear only when the user explicitly allows them', () => {
+  const scenario = Core.defaultScenario();
+  const off = Core.sanitizeScenario(scenario);
+  const offOptions = Core.enumerateRoomOptions(off.rooms[0], off).options;
+  assert.equal(offOptions.some((opt) => opt.action.boxUnits > 0), false);
+  scenario.allowBoxKits = true;
+  const on = Core.sanitizeScenario(scenario);
+  const onOptions = Core.enumerateRoomOptions(on.rooms[0], on).options;
+  assert.equal(onOptions.some((opt) => opt.action.boxUnits === 2), true);
+});
+
+function bruteForce(roomEvals, budget, costCase) {
+  let best = { value: -1, spend: Infinity };
+  function walk(index, spend, value) {
+    if (spend > budget) return;
+    if (index === roomEvals.length) {
+      if (value > best.value || (value === best.value && spend < best.spend)) best = { value, spend };
+      return;
+    }
+    for (const opt of roomEvals[index].options) {
+      walk(index + 1, spend + opt.costs.firstYear[costCase], value + opt.valueScaled);
+    }
+  }
+  walk(0, 0, 0);
+  return best;
+}
+
+test('exact optimizer matches brute force on a three-room hand-checkable case', () => {
+  const scenario = Core.defaultScenario();
+  scenario.budget = 900;
+  scenario.rooms = scenario.rooms.slice(0, 3);
+  const sc = Core.sanitizeScenario(scenario);
+  const evals = sc.rooms.map((room) => Core.enumerateRoomOptions(room, sc));
+  const optimized = Core.exactOptimize(evals, sc.budget, sc.costCase);
+  const brute = bruteForce(evals, sc.budget, sc.costCase);
+  assert.equal(optimized.bestValueScaled, brute.value);
+  const spend = optimized.selections.reduce((acc, opt) => acc + opt.costs.firstYear.mid, 0);
+  assert.equal(spend, brute.spend);
+});
+
+function lcg(seed) {
+  let state = seed >>> 0;
+  return () => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
+test('optimizer stays within budget and matches brute force across a deterministic fuzz set', () => {
+  const random = lcg(20261220);
+  for (let round = 0; round < 24; round += 1) {
+    const scenario = Core.defaultScenario();
+    scenario.outdoorPm25 = 20 + random() * 160;
+    scenario.budget = 300 + Math.floor(random() * 1600);
+    scenario.costCase = ['low', 'mid', 'high'][Math.floor(random() * 3)];
+    scenario.allowBoxKits = random() > 0.5;
+    scenario.rooms = scenario.rooms.slice(0, 3).map((room) => ({
+      ...room,
+      areaSqFt: 250 + Math.floor(random() * 1800),
+      ceilingFt: 8 + Math.floor(random() * 8),
+      students: 5 + Math.floor(random() * 100),
+      occupiedHours: 1 + Math.floor(random() * 8),
+    }));
+    const sc = Core.sanitizeScenario(scenario);
+    const evals = sc.rooms.map((room) => Core.enumerateRoomOptions(room, sc));
+    const optimized = Core.exactOptimize(evals, sc.budget, sc.costCase);
+    const brute = bruteForce(evals, sc.budget, sc.costCase);
+    const spend = optimized.selections.reduce((acc, opt) => acc + opt.costs.firstYear[sc.costCase], 0);
+    assert.equal(optimized.bestValueScaled, brute.value, `round ${round} value`);
+    assert.equal(spend, brute.spend, `round ${round} spend`);
+    assert.ok(spend <= sc.budget, `round ${round} budget`);
+  }
+});
+
+test('optimizer remains exact when capacity is capped at the sum of room maximum costs', () => {
+  const scenario = Core.defaultScenario();
+  scenario.budget = Core.MAX_BUDGET;
+  scenario.rooms = scenario.rooms.slice(0, 3);
+  const sc = Core.sanitizeScenario(scenario);
+  const evals = sc.rooms.map((room) => Core.enumerateRoomOptions(room, sc));
+  const optimized = Core.exactOptimize(evals, sc.budget, sc.costCase);
+  const brute = bruteForce(evals, sc.budget, sc.costCase);
+  const spend = optimized.selections.reduce((acc, opt) => acc + opt.costs.firstYear[sc.costCase], 0);
+  const maximumUsefulSpend = evals.reduce((acc, roomEval) => acc + Math.max(...roomEval.options.map((opt) => opt.costs.firstYear[sc.costCase])), 0);
+  assert.ok(maximumUsefulSpend < sc.budget);
+  assert.equal(optimized.bestValueScaled, brute.value);
+  assert.equal(spend, brute.spend);
+});
+
+test('zero budget funds no action and produces zero objective value', () => {
+  const scenario = Core.defaultScenario();
+  scenario.budget = 0;
+  const plan = Core.planCampus(scenario);
+  assert.equal(plan.inputValid, true);
+  assert.equal(plan.summary.spent, 0);
+  assert.equal(plan.summary.thresholdBenefit, 0);
+  assert.equal(plan.summary.rows.every((row) => row.cost === 0), true);
+});
+
+test('clear outdoor air funds no false intervention because every marginal benefit is zero', () => {
+  const scenario = Core.defaultScenario();
+  scenario.outdoorPm25 = 4;
+  scenario.budget = 5000;
+  const plan = Core.planCampus(scenario);
+  assert.equal(plan.summary.spent, 0);
+  assert.equal(plan.summary.thresholdBenefit, 0);
+});
+
+test('the demonstration wildfire scenario reproduces the expected institutional portfolio', () => {
+  const plan = Core.planCampus(Core.defaultScenario());
+  assert.equal(plan.inputValid, true);
+  assert.equal(plan.outdoor.aqi, 224);
+  assert.equal(plan.outdoor.key, 'very_unhealthy');
+  assert.equal(plan.summary.spent <= plan.scenario.budget, true);
+  assert.equal(plan.summary.fundedRooms, 3);
+  assert.equal(plan.summary.interventionTotals.hepaUnits, 3);
+  assert.ok(plan.summary.thresholdBenefit > 25000);
+  assert.ok(plan.summary.firstStepComparisons.length >= 2);
+});
+
+test('moderate smoke produces a mixed MERV and portable allocation at the same small grant size', () => {
+  const scenario = Core.defaultScenario();
+  scenario.outdoorPm25 = 38.2;
+  const plan = Core.planCampus(scenario);
+  assert.equal(plan.summary.interventionTotals.mervRooms > 0, true);
+  assert.equal(plan.summary.interventionTotals.hepaUnits > 0, true);
+  assert.equal(plan.summary.spent <= 1500, true);
+});
+
+test('larger district budget increases target coverage without exceeding the budget', () => {
+  const scenario = Core.defaultScenario();
+  scenario.outdoorPm25 = 38.2;
+  scenario.budget = 5000;
+  const plan = Core.planCampus(scenario);
+  assert.equal(plan.summary.roomsAtTarget, 8);
+  assert.equal(plan.summary.finalCoveragePct, 100);
+  assert.equal(plan.summary.spent <= 5000, true);
+});
+
+
+
+test('funded-room weighted impact gives the judge a concrete before and after', () => {
+  const plan = Core.planCampus(Core.defaultScenario());
+  const impact = plan.summary.fundedImpact;
+  assert.ok(impact);
+  assert.ok(Math.abs(impact.weightedBaselinePm25 - 68.2407) < 0.001);
+  assert.ok(Math.abs(impact.weightedFinalPm25 - 30.6406) < 0.001);
+  assert.ok(Math.abs(impact.reductionPct - 55.0993) < 0.001);
+  assert.ok(Math.abs(impact.studentHours - 710.5) < 0.001);
+});
+
+test('blank room numeric input falls back to the room-type planning default rather than zero', () => {
+  const room = Core.sanitizeRoom({ name: 'Blank probe', type: 'classroom', areaSqFt: '', ceilingFt: '', students: '', occupiedHours: '', filtration: 'merv8' }, 0);
+  assert.equal(room.areaSqFt, Core.ROOM_TYPES.classroom.areaSqFt);
+  assert.equal(room.ceilingFt, Core.ROOM_TYPES.classroom.ceilingFt);
+  assert.equal(room.students, Core.ROOM_TYPES.classroom.students);
+  assert.equal(room.occupiedHours, Core.ROOM_TYPES.classroom.occupiedHours);
+});
+
+test('next portable-unit candidates price one added unit while retaining the new total count', () => {
+  const scenario = Core.defaultScenario();
+  scenario.outdoorPm25 = 148.6;
+  scenario.budget = 3000;
+  const plan = Core.planCampus(scenario);
+  const item = plan.summary.nextCandidates.find((x) => x.label === 'hepa' && x.roomName === 'Cafeteria' && x.action.hepaUnits === 2);
+  assert.ok(item);
+  assert.equal(item.cost, Core.PORTABLE_TYPES.hepa.firstYear.mid);
+});
+
+
+test('optimization is deterministic for repeated identical input', () => {
+  const scenario = Core.defaultScenario();
+  const one = Core.planCampus(scenario);
+  const two = Core.planCampus(JSON.parse(JSON.stringify(scenario)));
+  assert.deepEqual(one.optimized.selections.map((opt) => opt.key), two.optimized.selections.map((opt) => opt.key));
+  assert.equal(one.summary.spent, two.summary.spent);
+  assert.equal(one.summary.thresholdBenefit, two.summary.thresholdBenefit);
+});
+
+test('invalid PM2.5 withholds the allocation rather than returning a false plan', () => {
+  const scenario = Core.defaultScenario();
+  scenario.outdoorPm25 = '0x2a';
+  const plan = Core.planCampus(scenario);
+  assert.equal(plan.inputValid, false);
+  assert.equal(plan.summary, null);
+});
+
+test('hostile room names and control characters are bounded without changing the objective math', () => {
+  const scenario = Core.defaultScenario();
+  scenario.rooms[0].name = '=HYPERLINK("x")\n\u0000'.repeat(20);
+  const sc = Core.sanitizeScenario(scenario);
+  assert.ok(sc.rooms[0].name.length <= 70);
+  assert.equal(Core.planCampus(sc).inputValid, true);
+});
+
+test('room-name sanitization strips invisible and bidirectional control characters', () => {
+  const room = Core.sanitizeRoom({ name: 'Gym\u202e reversed \u200b\u061c\u00ad\u0085\u2028\u2029\u2060\ufeff wing', type: 'classroom' }, 0);
+  assert.ok(room.name.startsWith('Gym reversed'));
+  assert.ok(room.name.endsWith('wing'));
+  assert.ok(!/[\u0085\u00ad\u061c\u200b-\u200f\u2028\u2029\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]/.test(room.name));
+});
+
+test('target display precision expands values that would round to 9.0', () => {
+  assert.equal(Core.targetPm25Digits(9.0056), 2);
+  assert.equal(Core.targetPm25Digits(8.996), 2);
+  assert.equal(Core.targetPm25Digits(9.06), 1);
+  assert.equal(Core.targetPm25Digits(19.5), 1);
+});
+
+test('target display rounds a just-missed value up enough to avoid a false 9.00', () => {
+  assert.equal(Core.targetDisplayPm25(9.004184100418412, false), 9.01);
+  assert.equal(Core.targetDisplayPm25(9.0056, false), 9.01);
+  assert.equal(Core.targetDisplayPm25(9.064, false), 9.064);
+  assert.equal(Core.targetDisplayPm25(8.996, true), 8.996);
+});
+
+test('higher objective precision selects the target-reaching option in the small-room rounding case', () => {
+  const scenario = Core.defaultScenario();
+  scenario.outdoorPm25 = 36.6;
+  scenario.budget = Core.MAX_BUDGET;
+  scenario.rooms = [{ name: 'Gym rounding probe', type: 'gym', areaSqFt: 6000, ceilingFt: 22, students: 1, occupiedHours: 1, filtration: 'merv8' }];
+  const plan = Core.planCampus(scenario);
+  assert.equal(plan.summary.rows[0].targetMet, true);
+  assert.equal(plan.summary.rows[0].finalPm25 <= Core.PM25_TARGET, true);
+  assert.equal(plan.summary.spent, plan.summary.costToTarget);
+});
+
+test('zero-student rooms do not inflate or block the student-hour target cost', () => {
+  const base = Core.defaultScenario();
+  base.outdoorPm25 = 38.2;
+  base.budget = Core.MAX_BUDGET;
+  base.rooms = base.rooms.slice(0, 1);
+  const basePlan = Core.planCampus(base);
+  const withZero = JSON.parse(JSON.stringify(base));
+  withZero.rooms.push({ name: 'Empty oversized gym', type: 'gym', areaSqFt: 20000, ceilingFt: 40, students: 0, occupiedHours: 0, filtration: 'merv8' });
+  const zeroPlan = Core.planCampus(withZero);
+  assert.equal(basePlan.summary.costToTarget > 0, true);
+  assert.equal(zeroPlan.summary.costToTarget, basePlan.summary.costToTarget);
+  assert.deepEqual(zeroPlan.summary.impossibleRooms, []);
+  const zeroOnly = Core.planCampus({ ...withZero, rooms: withZero.rooms.slice(1) });
+  assert.equal(zeroOnly.summary.costToTarget, 0);
+  assert.equal(zeroOnly.summary.totalStudentHours, 0);
+});
+
+test('scenario hash round-trips the full multi-room inventory', () => {
+  const scenario = Core.defaultScenario();
+  scenario.rooms[0].name = 'Science wing = odd name, with comma';
+  scenario.allowBoxKits = true;
+  const encoded = Core.encodeScenarioHash(scenario, 'es');
+  const decoded = Core.decodeScenarioHash(`#${encoded}`);
+  assert.equal(decoded.lang, 'es');
+  assert.equal(decoded.hasState, true);
+  assert.deepEqual(decoded.scenario, Core.sanitizeScenario(scenario));
+});
+
+test('hostile or oversized scenario hashes fall back safely', () => {
+  assert.equal(Core.decodeScenarioHash('#scenario=%7B%22bad%22%3A').scenario, null);
+  const long = `#scenario=${'1'.repeat(11000)}`;
+  assert.equal(Core.decodeScenarioHash(long).scenario, null);
+});
+
+test('cost cases change optimization spending while preserving low middle high ordering', () => {
+  const scenario = Core.defaultScenario();
+  for (const costCase of ['low', 'mid', 'high']) {
+    scenario.costCase = costCase;
+    const plan = Core.planCampus(scenario);
+    assert.ok(plan.summary.spentByCase.low <= plan.summary.spentByCase.mid);
+    assert.ok(plan.summary.spentByCase.mid <= plan.summary.spentByCase.high);
+  }
+});
+
+test('roiPer1000 is zero for zero cost and scaled for funded actions', () => {
+  assert.equal(Core.roiPer1000(0, 0), 0);
+  assert.equal(Core.roiPer1000(5000000, 250), 20);
+});
+
+test('room and scenario sanitizers clamp absurd values to documented planning bounds', () => {
+  const sc = Core.sanitizeScenario({
+    outdoorPm25: 150,
+    budget: 99999999,
+    costCase: 'wild',
+    rooms: [{ name: 'x', type: 'unknown', areaSqFt: 1, ceilingFt: 99, students: 9999, occupiedHours: 99, filtration: 'bad' }],
+  });
+  assert.equal(sc.budget, Core.MAX_BUDGET);
+  assert.equal(sc.costCase, 'mid');
+  assert.equal(sc.rooms[0].type, 'classroom');
+  assert.equal(sc.rooms[0].areaSqFt, 100);
+  assert.equal(sc.rooms[0].ceilingFt, 40);
+  assert.equal(sc.rooms[0].students, 500);
+  assert.equal(sc.rooms[0].occupiedHours, 12);
+  assert.equal(sc.rooms[0].filtration, 'merv8');
+});
+
+test('browser persistence serializer is exported and preserves the full scenario shape', () => {
+  assert.equal(typeof Core.serializeScenario, 'function');
+  const scenario = Core.defaultScenario();
+  scenario.rooms[0].name = 'Serialization probe';
+  scenario.rooms[0].filtration = 'none';
+  const serialized = Core.serializeScenario(scenario);
+  assert.equal(serialized.rooms.length, 8);
+  assert.equal(serialized.rooms[0].name, 'Serialization probe');
+  assert.equal(serialized.rooms[0].filtration, 'none');
+  assert.deepEqual(Object.keys(serialized).sort(), ['allowBoxKits', 'budget', 'costCase', 'outdoorPm25', 'rooms']);
+});

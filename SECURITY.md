@@ -16,14 +16,14 @@ Security fixes are applied to the latest state of the default branch.
 
 ## Scope
 
-This policy covers the static School Air Action Planner browser application, including PM2.5 category conversion, the indoor box model, URL hash state, local storage, English and Spanish rendering, SVG chart generation, print-sheet generation, content-security-policy boundaries and test tooling.
+This policy covers the static School Air Action Planner browser application, including PM2.5 category conversion, the multi-room indoor screening model and budget optimizer, URL hash state, local storage, English and Spanish rendering, SVG chart generation, CSV export, print-sheet generation, content-security-policy boundaries and test tooling.
 
 In scope:
 
 - A cross-site scripting or HTML injection path through input values, shared links, translated strings, chart output or print output.
 - A shared-link decoder or serialization flaw that bypasses validation, corrupts another scenario or executes attacker-controlled code.
 - A content-security-policy or offline-boundary flaw that sends scenario data off the device or loads attacker-controlled executable content.
-- A print-sheet or export escaping flaw that makes generated output execute active content when opened.
+- A print-sheet, CSV or export escaping flaw that makes generated output execute active content or spreadsheet formulas when opened.
 - A local storage or state-restoration flaw that crosses origin boundaries or corrupts another user's saved state.
 
 Out of scope:

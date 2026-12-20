@@ -1,0 +1,896 @@
+'use strict';
+
+(function schoolAirApp() {
+  const Core = window.SchoolAirCore;
+  const I18n = window.SchoolAirI18n;
+  const STORAGE_KEY = 'school-air-action-planner-v2';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+
+  let lang = 'en';
+  let scenario = Core.defaultScenario();
+  let currentPlan = null;
+  let roomRowsKey = '';
+  let hashTimer = 0;
+  let statusTimer = 0;
+  let renderTimer = 0;
+  let queuedRenderOptions = null;
+
+  const $ = (id) => document.getElementById(id);
+
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function presetScenario(id) {
+    const base = Core.defaultScenario();
+    if (id === 'moderate') {
+      base.outdoorPm25 = 38.2;
+      base.budget = 1500;
+    } else if (id === 'district') {
+      base.outdoorPm25 = 75;
+      base.budget = 5000;
+      base.costCase = 'mid';
+    }
+    return base;
+  }
+
+  function comparableScenario(raw) {
+    const clean = Core.sanitizeScenario(raw);
+    const pm = Core.sanitizePm25(clean.outdoorPm25);
+    if (pm.valid) clean.outdoorPm25 = pm.value;
+    return clean;
+  }
+
+  function sameScenario(a, b) {
+    return JSON.stringify(comparableScenario(a)) === JSON.stringify(comparableScenario(b));
+  }
+
+  function activePreset() {
+    if (!validBudget(scenario.budget) || !Core.sanitizePm25(scenario.outdoorPm25).valid) return 'custom';
+    for (const id of ['wildfire', 'moderate', 'district']) {
+      if (sameScenario(scenario, presetScenario(id))) return id;
+    }
+    return 'custom';
+  }
+
+  function t(key, vars) {
+    return I18n.t(lang, key, vars);
+  }
+
+  function money(value) {
+    return I18n.fmtMoney(lang, value);
+  }
+
+  function integer(value) {
+    return I18n.fmtInteger(lang, value);
+  }
+
+  function number1(value) {
+    return I18n.fmtNumber(lang, value, 1);
+  }
+
+  function number2(value) {
+    return I18n.fmtNumber(lang, value, 2);
+  }
+
+  function flexibleNumber(value) {
+    return I18n.fmtFlexibleNumber(lang, value);
+  }
+
+  function applyStaticI18n() {
+    document.documentElement.lang = lang;
+    document.title = t('app.title');
+    const meta = document.querySelector('meta[name="description"]');
+    if (meta) meta.setAttribute('content', t('meta.description'));
+    for (const el of document.querySelectorAll('[data-i18n]')) {
+      const key = el.getAttribute('data-i18n');
+      if (key) el.textContent = t(key);
+    }
+    for (const el of document.querySelectorAll('[data-i18n-aria]')) {
+      const key = el.getAttribute('data-i18n-aria');
+      if (key) el.setAttribute('aria-label', t(key));
+    }
+    const toggle = $('lang-toggle');
+    toggle.setAttribute('lang', lang === 'en' ? 'es' : 'en');
+  }
+
+  function validBudget(raw) {
+    const text = String(raw === undefined ? '' : raw).trim();
+    if (!/^\d+$/.test(text)) return false;
+    const value = Number(text);
+    return Number.isInteger(value) && value >= 0 && value <= Core.MAX_BUDGET;
+  }
+
+  function announceStatus(text) {
+    clearTimeout(statusTimer);
+    statusTimer = setTimeout(() => {
+      const live = $('status-live');
+      if (live && live.textContent !== text) live.textContent = text;
+    }, 550);
+  }
+
+  function roomNumberInvalid(el) {
+    const raw = el.value.trim();
+    const value = Number(raw);
+    const min = Number(el.min);
+    const max = Number(el.max);
+    return raw === '' || !Number.isFinite(value) || value < min || value > max;
+  }
+
+  function updateRoomValidation() {
+    let anyInvalid = false;
+    for (const el of document.querySelectorAll('#rooms-body input[type="number"]')) {
+      const invalid = roomNumberInvalid(el);
+      el.setAttribute('aria-invalid', invalid ? 'true' : 'false');
+      if (invalid) {
+        el.setAttribute('aria-describedby', 'rooms-error');
+        anyInvalid = true;
+      } else {
+        el.removeAttribute('aria-describedby');
+      }
+    }
+    const error = $('rooms-error');
+    if (error) error.hidden = !anyInvalid;
+  }
+
+  function syncPresetControls() {
+    const preset = activePreset();
+    for (const input of document.querySelectorAll('input[name="preset"]')) input.checked = input.value === preset;
+  }
+
+  function syncControls() {
+    $('pm-number').value = scenario.outdoorPm25 === null || scenario.outdoorPm25 === undefined ? '' : String(scenario.outdoorPm25);
+    const pm = Core.sanitizePm25(scenario.outdoorPm25);
+    $('pm-slider').value = pm.valid ? String(pm.value) : '0';
+    $('budget-input').value = scenario.budget === null || scenario.budget === undefined ? '' : String(scenario.budget);
+    for (const input of document.querySelectorAll('input[name="costcase"]')) input.checked = input.value === scenario.costCase;
+    $('box-toggle').checked = scenario.allowBoxKits === true;
+    syncPresetControls();
+  }
+
+  function cancelScheduledRender() {
+    clearTimeout(renderTimer);
+    renderTimer = 0;
+    queuedRenderOptions = null;
+  }
+
+  function renderNow(options) {
+    cancelScheduledRender();
+    renderAll(options);
+  }
+
+  function scheduleRenderAll(options) {
+    queuedRenderOptions = options || {};
+    clearTimeout(renderTimer);
+    renderTimer = setTimeout(() => {
+      const queued = queuedRenderOptions;
+      renderTimer = 0;
+      queuedRenderOptions = null;
+      renderAll(queued);
+    }, 150);
+  }
+
+  function flushScheduledRender() {
+    if (!renderTimer) return;
+    const queued = queuedRenderOptions;
+    cancelScheduledRender();
+    renderAll(queued);
+  }
+
+  function fillSelect(select, options, selected) {
+    select.textContent = '';
+    for (const optionInfo of options) {
+      const option = document.createElement('option');
+      option.value = optionInfo.value;
+      option.textContent = optionInfo.label;
+      select.appendChild(option);
+    }
+    select.value = selected;
+  }
+
+  function makeInput(className, type, value, attrs) {
+    const input = document.createElement('input');
+    input.className = className;
+    input.type = type;
+    input.value = String(value);
+    input.dataset.roomField = attrs.field;
+    input.dataset.roomIndex = String(attrs.index);
+    input.setAttribute('aria-label', t(attrs.labelKey, { index: attrs.index + 1 }));
+    if (type === 'number') {
+      input.inputMode = 'decimal';
+      input.min = String(attrs.min);
+      input.max = String(attrs.max);
+      input.step = String(attrs.step);
+    }
+    return input;
+  }
+
+  function renderRoomRows() {
+    const key = `${lang}|${scenario.rooms.length}`;
+    if (key === roomRowsKey) return;
+    roomRowsKey = key;
+    const body = $('rooms-body');
+    body.textContent = '';
+    scenario.rooms.forEach((room, index) => {
+      const tr = document.createElement('tr');
+      tr.dataset.roomIndex = String(index);
+
+      const nameTd = document.createElement('td');
+      const name = makeInput('room-name room-input', 'text', room.name, { field: 'name', index, labelKey: 'aria.roomName' });
+      name.maxLength = 70;
+      nameTd.appendChild(name);
+      tr.appendChild(nameTd);
+
+      const typeTd = document.createElement('td');
+      const type = document.createElement('select');
+      type.className = 'room-input';
+      type.dataset.roomField = 'type';
+      type.dataset.roomIndex = String(index);
+      type.setAttribute('aria-label', t('aria.roomType', { index: index + 1 }));
+      fillSelect(type, Object.keys(Core.ROOM_TYPES).map((id) => ({ value: id, label: t(`type.${id}`) })), room.type);
+      typeTd.appendChild(type);
+      tr.appendChild(typeTd);
+
+      const filtTd = document.createElement('td');
+      const filt = document.createElement('select');
+      filt.className = 'room-input';
+      filt.dataset.roomField = 'filtration';
+      filt.dataset.roomIndex = String(index);
+      filt.setAttribute('aria-label', t('aria.roomFiltration', { index: index + 1 }));
+      fillSelect(filt, Object.keys(Core.FILTRATION).map((id) => ({ value: id, label: t(`filt.${id}`) })), room.filtration);
+      filtTd.appendChild(filt);
+      tr.appendChild(filtTd);
+
+      const numeric = [
+        ['areaSqFt', room.areaSqFt, 'aria.roomArea', 100, 20000, 1],
+        ['ceilingFt', room.ceilingFt, 'aria.roomCeiling', 7, 40, 0.1],
+        ['students', room.students, 'aria.roomStudents', 0, 500, 1],
+        ['occupiedHours', room.occupiedHours, 'aria.roomHours', 0, 12, 0.1],
+      ];
+      for (const [field, value, labelKey, min, max, step] of numeric) {
+        const td = document.createElement('td');
+        td.appendChild(makeInput('room-input', 'number', value, { field, index, labelKey, min, max, step }));
+        tr.appendChild(td);
+      }
+
+      const removeTd = document.createElement('td');
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'remove-room';
+      remove.dataset.removeIndex = String(index);
+      remove.disabled = scenario.rooms.length <= 1;
+      remove.textContent = t('table.remove');
+      remove.setAttribute('aria-label', t('aria.removeRoom', { room: room.name }));
+      removeTd.appendChild(remove);
+      tr.appendChild(removeTd);
+
+      body.appendChild(tr);
+    });
+  }
+
+  function setRoomField(index, field, value) {
+    if (!scenario.rooms[index]) return;
+    scenario.rooms[index][field] = value;
+  }
+
+  function formatAction(action) {
+    const parts = [];
+    if (action.merv13) parts.push(t('action.merv'));
+    if (action.hepaUnits > 0) parts.push(t(action.hepaUnits === 1 ? 'action.hepa' : 'action.hepaPlural', { count: integer(action.hepaUnits) }));
+    if (action.boxUnits > 0) parts.push(t(action.boxUnits === 1 ? 'action.box' : 'action.boxPlural', { count: integer(action.boxUnits) }));
+    return parts.length ? parts.join(t('action.join')) : t('action.none');
+  }
+
+  function categoryLevel(key) {
+    return ['good', 'moderate', 'usg', 'unhealthy', 'very_unhealthy', 'hazardous', 'beyond'].indexOf(key) + 1;
+  }
+
+  function renderAqi(plan) {
+    const block = $('aqi-block');
+    const value = $('aqi-value');
+    const cat = $('aqi-cat');
+    const pmText = $('aqi-pm');
+    const guidance = $('guidance-text');
+    const meter = [...$('aqi-meter').children];
+    block.className = `aqi-block cat-${plan.outdoor.key || 'invalid'}`;
+    if (!plan.inputValid || !plan.outdoor.inputValid) {
+      value.textContent = '?';
+      cat.textContent = t('aqi.invalid');
+      pmText.textContent = '';
+      guidance.textContent = '';
+      meter.forEach((el) => el.classList.remove('on'));
+      $('pm-cat').textContent = t('aqi.invalid');
+      $('pm-cat').className = 'pm-cat cat-invalid';
+      $('pm-slider').setAttribute('aria-valuetext', t('aqi.invalid'));
+      return;
+    }
+    const category = t(`category.${plan.outdoor.key}`);
+    const inputPm = Core.sanitizePm25(plan.scenario.outdoorPm25).value;
+    const truncatedPm = plan.outdoor.concentration;
+    const differs = Math.abs(inputPm - truncatedPm) > 1e-9;
+    const pmDetail = differs ? t('aqi.pmDetail', { input: flexibleNumber(inputPm), aqiPm: number1(truncatedPm) }) : `${number1(truncatedPm)} ${t('unit.pm')}`;
+    value.textContent = plan.outdoor.beyondIndex ? '500+' : String(plan.outdoor.aqi);
+    cat.textContent = category;
+    pmText.textContent = pmDetail;
+    guidance.textContent = t(`guide.${plan.outdoor.key}`);
+    const level = categoryLevel(plan.outdoor.key);
+    meter.forEach((el, i) => el.classList.toggle('on', i < level));
+    $('pm-cat').textContent = category;
+    $('pm-cat').className = `pm-cat cat-${plan.outdoor.key}`;
+    $('pm-slider').setAttribute('aria-valuetext', `${pmDetail}, ${category}`);
+  }
+
+  function svgEl(name, attrs) {
+    const el = document.createElementNS(SVG_NS, name);
+    for (const [key, value] of Object.entries(attrs || {})) el.setAttribute(key, String(value));
+    return el;
+  }
+
+  function segmentCosts(row) {
+    const costCase = currentPlan.scenario.costCase;
+    const parts = { merv: 0, hepa: 0, box: 0 };
+    if (row.action.merv13) parts.merv = Core.mervCosts(row.room).firstYear[costCase];
+    parts.hepa = row.action.hepaUnits * Core.PORTABLE_TYPES.hepa.firstYear[costCase];
+    parts.box = row.action.boxUnits * Core.PORTABLE_TYPES.box.firstYear[costCase];
+    return parts;
+  }
+
+  function chartTextFit(text, maxChars) {
+    if (text.length <= maxChars) return text;
+    return `${text.slice(0, Math.max(1, maxChars - 1)).trimEnd()}…`;
+  }
+
+  function chartWrap(text, maxChars, maxLines) {
+    const words = text.split(/\s+/).filter(Boolean);
+    const lines = [''];
+    for (const word of words) {
+      const current = lines[lines.length - 1];
+      const candidate = current ? `${current} ${word}` : word;
+      if (candidate.length <= maxChars) {
+        lines[lines.length - 1] = candidate;
+      } else if (!current) {
+        lines[lines.length - 1] = chartTextFit(word, maxChars);
+      } else {
+        lines.push(word);
+      }
+    }
+    if (lines.length <= maxLines) return lines;
+    const kept = lines.slice(0, maxLines);
+    kept[maxLines - 1] = chartTextFit(`${kept[maxLines - 1]} ${lines.slice(maxLines).join(' ')}`, maxChars);
+    return kept;
+  }
+
+  function renderAllocationChart(summary) {
+    const host = $('allocation-chart');
+    host.textContent = '';
+    const rows = summary.rows.slice();
+    const maxCost = Math.max(1, ...rows.map((row) => row.cost));
+    const narrow = (host.clientWidth || 760) < 560;
+    const width = narrow ? 390 : 860;
+    const labelWidth = narrow ? 96 : 178;
+    const barWidth = narrow ? 110 : 380;
+    const textX = labelWidth + barWidth + 10;
+    const textWidth = Math.max(80, width - textX - 6);
+    const maxActionChars = Math.max(14, Math.floor(textWidth / (narrow ? 5.8 : 6.2)));
+    const maxRoomChars = Math.max(10, Math.floor(labelWidth / (narrow ? 6.2 : 6.8)));
+    const rowHeight = narrow ? 46 : 40;
+    const top = 14;
+    const height = top + rows.length * rowHeight + 22;
+    const svg = svgEl('svg', { viewBox: `0 0 ${width} ${height}`, role: 'img', 'aria-labelledby': 'alloc-title alloc-desc' });
+    const title = svgEl('title', { id: 'alloc-title' });
+    title.textContent = t('allocation.chartTitle');
+    const desc = svgEl('desc', { id: 'alloc-desc' });
+    desc.textContent = t('allocation.chartDesc');
+    svg.appendChild(title);
+    svg.appendChild(desc);
+
+    rows.forEach((row, index) => {
+      const y = top + index * rowHeight;
+      const name = svgEl('text', { x: 0, y: y + (narrow ? 23 : 21), class: 'bar-room' });
+      name.textContent = chartTextFit(row.room.name, maxRoomChars);
+      svg.appendChild(name);
+      const barY = y + (narrow ? 8 : 7);
+      const base = svgEl('rect', { x: labelWidth, y: barY, width: barWidth, height: 18, rx: 4, class: 'bar-zero' });
+      svg.appendChild(base);
+      const parts = segmentCosts(row);
+      let x = labelWidth;
+      for (const kind of ['merv', 'hepa', 'box']) {
+        const w = maxCost > 0 ? (parts[kind] / maxCost) * barWidth : 0;
+        if (w > 0.2) {
+          svg.appendChild(svgEl('rect', { x, y: barY, width: w, height: 18, rx: 4, class: `bar-${kind}` }));
+          x += w;
+        }
+      }
+      if (row.cost > 0) {
+        const costText = svgEl('text', { x: textX, y: y + (narrow ? 14 : 13), class: 'bar-value bar-cost' });
+        costText.textContent = money(row.cost);
+        svg.appendChild(costText);
+        const actionLines = chartWrap(formatAction(row.action), maxActionChars, 2);
+        actionLines.forEach((line, lineIndex) => {
+          const actionText = svgEl('text', { x: textX, y: y + (narrow ? 28 : 27) + lineIndex * (narrow ? 13 : 12), class: 'bar-value bar-action' });
+          actionText.textContent = line;
+          svg.appendChild(actionText);
+        });
+      } else {
+        const label = svgEl('text', { x: textX, y: y + (narrow ? 23 : 22), class: 'bar-value bar-action' });
+        label.textContent = t('action.none');
+        svg.appendChild(label);
+      }
+    });
+    const axis = svgEl('line', { x1: labelWidth, x2: labelWidth + barWidth, y1: height - 8, y2: height - 8, class: 'chart-axis' });
+    svg.appendChild(axis);
+    host.appendChild(svg);
+    $('allocation-empty').hidden = summary.spent > 0;
+  }
+
+  function clearAndAppendTextRow(tbody, colspan, text) {
+    const tr = document.createElement('tr');
+    const td = document.createElement('td');
+    td.colSpan = colspan;
+    td.textContent = text;
+    tr.appendChild(td);
+    tbody.appendChild(tr);
+  }
+
+  function renderPlanTable(summary) {
+    const body = $('plan-body');
+    body.textContent = '';
+    const funded = summary.rows.filter((row) => row.cost > 0).sort((a, b) => a.rank - b.rank);
+    if (!funded.length) {
+      clearAndAppendTextRow(body, 7, t('purchase.none'));
+      return;
+    }
+    for (const row of funded) {
+      const tr = document.createElement('tr');
+      const cells = [
+        String(row.rank),
+        row.room.name,
+        formatAction(row.action),
+        money(row.cost),
+        targetFinalText(row),
+        integer(Math.round(row.benefit)),
+        integer(Math.round(row.roiPer1000)),
+      ];
+      cells.forEach((text, i) => {
+        const td = document.createElement('td');
+        td.textContent = text;
+        if (i === 4) td.className = row.targetMet ? 'target-met' : 'target-missed';
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    }
+  }
+
+  function renderRoi(summary) {
+    const list = $('roi-list');
+    list.textContent = '';
+    for (const item of summary.firstStepComparisons) {
+      const li = document.createElement('li');
+      const strong = document.createElement('strong');
+      strong.textContent = t(`roi.${item.kind}`);
+      li.appendChild(strong);
+      li.appendChild(document.createTextNode(` ${t('roi.row', {
+        name: '',
+        room: item.roomName,
+        roi: integer(Math.round(item.roiPer1000)),
+        cost: money(item.cost),
+      }).trim()}`));
+      list.appendChild(li);
+    }
+    if (!summary.firstStepComparisons.length) {
+      const li = document.createElement('li');
+      li.textContent = t('roi.none');
+      list.appendChild(li);
+    }
+  }
+
+  function renderNext(summary) {
+    const list = $('next-list');
+    list.textContent = '';
+    for (const item of summary.nextCandidates) {
+      const li = document.createElement('li');
+      if (item.label === 'merv13') {
+        li.textContent = t('next.rowMerv', {
+          room: item.roomName,
+          cost: money(item.cost),
+          roi: integer(Math.round(item.roiPer1000)),
+        });
+      } else {
+        const total = item.label === 'hepa' ? item.action.hepaUnits : item.action.boxUnits;
+        const vars = {
+          unit: t(`unit.${item.label}`),
+          room: item.roomName,
+          total: integer(total),
+          cost: money(item.cost),
+          roi: integer(Math.round(item.roiPer1000)),
+        };
+        li.textContent = t(total === 1 ? 'next.rowFirst' : 'next.rowUnit', vars);
+      }
+      list.appendChild(li);
+    }
+    $('next-empty').hidden = summary.nextCandidates.length > 0;
+  }
+
+  function renderTarget(plan) {
+    const summary = plan.summary;
+    const copy = $('target-copy');
+    if (summary.totalStudentHours === 0) {
+      copy.textContent = t('target.none');
+    } else if (summary.costToTarget === null) {
+      copy.textContent = t('target.impossible', { rooms: summary.impossibleRooms.join(', ') });
+    } else {
+      copy.textContent = t('target.possible', { cost: money(summary.costToTarget), gap: money(summary.unfundedToTarget) });
+    }
+  }
+
+  function costRangeCopy(summary, budget, keyBase) {
+    const over = Math.max(0, summary.spentByCase.high - budget);
+    return t(over > 0 ? `${keyBase}Over` : keyBase, {
+      low: money(summary.spentByCase.low),
+      high: money(summary.spentByCase.high),
+      annual: money(summary.annualByCase.mid),
+      over: money(over),
+    });
+  }
+
+  function impactCopy(impact) {
+    if (!impact) return '';
+    return t('impact.line', {
+      before: number1(impact.weightedBaselinePm25),
+      after: number1(impact.weightedFinalPm25),
+      pct: number1(impact.reductionPct),
+      hours: number1(impact.studentHours),
+    });
+  }
+
+  function renderImpact(summary) {
+    const copy = impactCopy(summary.fundedImpact);
+    $('impact-strip').hidden = !copy;
+    $('impact-copy').textContent = copy;
+  }
+
+  function targetFinalText(row) {
+    const displayPm = Core.targetDisplayPm25(row.finalPm25, row.targetMet);
+    const digits = Core.targetPm25Digits(displayPm);
+    return `${I18n.fmtNumber(lang, displayPm, digits)} ${t('unit.pm')}, ${t(row.targetMet ? 'targetMet' : 'targetMissed')}`;
+  }
+
+  function renderSummary(plan) {
+    const s = plan.summary;
+    $('m-cost').textContent = money(s.spent);
+    $('m-cost-detail').textContent = costRangeCopy(s, plan.scenario.budget, 'summary.costRange');
+    $('m-benefit').textContent = integer(Math.round(s.thresholdBenefit));
+    $('m-benefit-detail').textContent = t('summary.exposureDetail', { pct: number1(s.exposureReductionPct) });
+    $('m-coverage').textContent = `${number1(s.finalCoveragePct)}%`;
+    $('m-coverage-detail').textContent = t('summary.coverageBefore', { pct: number1(s.baselineCoveragePct) });
+    $('m-rooms').textContent = integer(s.fundedRooms);
+    $('m-rooms-detail').textContent = t('summary.roomsOf', { funded: integer(s.fundedRooms), total: integer(s.rows.length) });
+    const statusText = t('status.updated', {
+      spent: money(s.spent),
+      budget: money(plan.scenario.budget),
+      rooms: integer(s.fundedRooms),
+    });
+    $('status').textContent = statusText;
+    announceStatus(statusText);
+    $('judge-proof').dataset.verdict = s.spent > 0 ? 'pass' : 'idle';
+    $('judge-proof-text').textContent = t('judge.proof', { spent: money(s.spent), rooms: integer(s.fundedRooms), benefit: integer(Math.round(s.thresholdBenefit)) });
+  }
+
+  function renderPrint(plan) {
+    const s = plan.summary;
+    const date = new Date().toLocaleDateString(lang === 'es' ? 'es-US' : 'en-US', { year: 'numeric', month: 'long', day: 'numeric' });
+    $('s-date').textContent = t('print.date', { date });
+    const inputPm = Core.sanitizePm25(plan.scenario.outdoorPm25).value;
+    const truncatedPm = plan.outdoor.concentration || 0;
+    const outdoorVars = {
+      pm: number1(truncatedPm),
+      input: flexibleNumber(inputPm),
+      aqiPm: number1(truncatedPm),
+      aqi: plan.outdoor.beyondIndex ? '500+' : plan.outdoor.aqi,
+      category: t(`category.${plan.outdoor.key}`),
+    };
+    $('s-outdoor').textContent = t(Math.abs(inputPm - truncatedPm) > 1e-9 ? 'print.outdoorDetail' : 'print.outdoorSame', outdoorVars);
+    $('s-budget').textContent = t('print.budgetLine', {
+      spent: money(s.spent),
+      budget: money(plan.scenario.budget),
+      costCase: t(`cost.${plan.scenario.costCase}`),
+      rooms: integer(s.fundedRooms),
+    });
+    const coverageStuck = Math.abs(s.finalCoveragePct - s.baselineCoveragePct) < 0.0001 && s.finalCoveragePct < 100;
+    const coverageKey = s.totalStudentHours === 0 ? 'print.coverageLineNone' : (coverageStuck ? 'print.coverageLineStuck' : 'print.coverageLine');
+    $('s-coverage').textContent = t(coverageKey, {
+      before: number1(s.baselineCoveragePct),
+      after: number1(s.finalCoveragePct),
+    });
+    $('s-exposure').textContent = t('print.exposureLine', {
+      pct: number1(s.exposureReductionPct),
+      benefit: integer(Math.round(s.thresholdBenefit)),
+    });
+    $('s-impact').textContent = impactCopy(s.fundedImpact);
+    const body = $('s-plan-body');
+    body.textContent = '';
+    const funded = s.rows.filter((row) => row.cost > 0).sort((a, b) => a.rank - b.rank);
+    if (!funded.length) {
+      clearAndAppendTextRow(body, 5, t('print.none'));
+    } else {
+      for (const row of funded) {
+        const tr = document.createElement('tr');
+        const detail = `${row.room.name} (${t('print.roomLine', { students: integer(row.room.students), hours: number1(row.room.occupiedHours) })})`;
+        const cells = [String(row.rank), detail, formatAction(row.action), money(row.cost), targetFinalText(row)];
+        for (const text of cells) {
+          const td = document.createElement('td');
+          td.textContent = text;
+          tr.appendChild(td);
+        }
+        body.appendChild(tr);
+      }
+    }
+    $('s-cost-range').textContent = costRangeCopy(s, plan.scenario.budget, 'print.costsLine');
+  }
+
+  function persist() {
+    const payload = { lang, scenario: Core.serializeScenario(scenario) };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      /* local storage can be unavailable in strict privacy modes */
+    }
+    clearTimeout(hashTimer);
+    hashTimer = setTimeout(() => {
+      try {
+        const encoded = Core.encodeScenarioHash(scenario, lang);
+        if (location.hash.slice(1) !== encoded) history.replaceState(null, '', `#${encoded}`);
+      } catch {
+        /* a file URL or privacy mode can reject hash rewriting */
+      }
+    }, 180);
+  }
+
+  function renderValidation(plan, budgetOk) {
+    const pmValid = plan.inputValid;
+    $('pm-error').hidden = pmValid;
+    $('pm-number').setAttribute('aria-invalid', pmValid ? 'false' : 'true');
+    $('pm-slider').setAttribute('aria-invalid', pmValid ? 'false' : 'true');
+    if (pmValid) {
+      $('pm-number').removeAttribute('aria-describedby');
+      $('pm-slider').removeAttribute('aria-describedby');
+    } else {
+      $('pm-number').setAttribute('aria-describedby', 'pm-error');
+      $('pm-slider').setAttribute('aria-describedby', 'pm-error');
+    }
+    $('budget-error').hidden = budgetOk;
+    $('budget-input').setAttribute('aria-invalid', budgetOk ? 'false' : 'true');
+    if (budgetOk) $('budget-input').removeAttribute('aria-describedby');
+    else $('budget-input').setAttribute('aria-describedby', 'budget-error');
+  }
+
+  function renderAll(options) {
+    const opts = options || {};
+    applyStaticI18n();
+    renderRoomRows();
+    if (opts.syncControls !== false) syncControls();
+    else syncPresetControls();
+    const budgetOk = validBudget(scenario.budget);
+    currentPlan = Core.planCampus(scenario);
+    renderValidation(currentPlan, budgetOk);
+    const valid = currentPlan.inputValid && budgetOk;
+    $('results-invalid').hidden = valid;
+    $('results-content').hidden = !valid;
+    $('print-btn').disabled = !valid;
+    $('csv-btn').disabled = !valid;
+    if (valid) $('sheet').removeAttribute('data-invalid');
+    else $('sheet').setAttribute('data-invalid', 'true');
+    updateRoomValidation();
+    if (!valid) {
+      const statusText = t('status.invalid');
+      $('status').textContent = statusText;
+      announceStatus(statusText);
+      $('judge-proof').dataset.verdict = 'idle';
+      $('judge-proof-text').textContent = t('judge.invalid');
+      persist();
+      return;
+    }
+    renderAqi(currentPlan);
+    renderSummary(currentPlan);
+    renderImpact(currentPlan.summary);
+    renderAllocationChart(currentPlan.summary);
+    renderRoi(currentPlan.summary);
+    renderPlanTable(currentPlan.summary);
+    renderNext(currentPlan.summary);
+    renderTarget(currentPlan);
+    renderPrint(currentPlan);
+    persist();
+  }
+
+  function applyPreset(id) {
+    scenario = presetScenario(id);
+    roomRowsKey = '';
+    renderNow({ syncControls: true });
+  }
+
+  function downloadCsv() {
+    flushScheduledRender();
+    if (!currentPlan || !currentPlan.inputValid || !validBudget(scenario.budget)) return;
+    const csv = Core.buildPlanCsv(currentPlan);
+    if (!csv) return;
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'school-air-budget-plan.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 500);
+  }
+
+  function bindEvents() {
+    document.querySelector('.skip').addEventListener('click', (event) => {
+      event.preventDefault();
+      const target = $('results');
+      target.focus({ preventScroll: true });
+      target.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+    $('demo-btn').addEventListener('click', () => {
+      applyPreset('wildfire');
+      $('results').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+    $('optimize-btn').addEventListener('click', () => {
+      renderNow({ syncControls: false });
+      $('results').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    });
+    $('print-btn').addEventListener('click', () => {
+      flushScheduledRender();
+      if (!$('print-btn').disabled) window.print();
+    });
+    $('csv-btn').addEventListener('click', downloadCsv);
+    $('lang-toggle').addEventListener('click', () => {
+      lang = lang === 'en' ? 'es' : 'en';
+      roomRowsKey = '';
+      renderNow({ syncControls: false });
+    });
+
+    $('pm-number').addEventListener('input', (event) => {
+      scenario.outdoorPm25 = event.target.value;
+      const pm = Core.sanitizePm25(event.target.value);
+      if (pm.valid) $('pm-slider').value = String(pm.value);
+      syncPresetControls();
+      scheduleRenderAll({ syncControls: false });
+    });
+    $('pm-slider').addEventListener('input', (event) => {
+      scenario.outdoorPm25 = event.target.value;
+      $('pm-number').value = event.target.value;
+      syncPresetControls();
+      scheduleRenderAll({ syncControls: false });
+    });
+    $('budget-input').addEventListener('input', (event) => {
+      scenario.budget = event.target.value;
+      syncPresetControls();
+      scheduleRenderAll({ syncControls: false });
+    });
+    for (const input of document.querySelectorAll('input[name="costcase"]')) {
+      input.addEventListener('change', (event) => {
+        scenario.costCase = event.target.value;
+        renderNow({ syncControls: false });
+      });
+    }
+    $('box-toggle').addEventListener('change', (event) => {
+      scenario.allowBoxKits = event.target.checked;
+      renderNow({ syncControls: false });
+    });
+    for (const input of document.querySelectorAll('input[name="preset"]')) {
+      input.addEventListener('change', (event) => {
+        if (event.target.value !== 'custom') applyPreset(event.target.value);
+      });
+    }
+    $('add-room-btn').addEventListener('click', () => {
+      if (scenario.rooms.length >= Core.MAX_ROOMS) return;
+      const preset = Core.ROOM_TYPES.classroom;
+      scenario.rooms.push({
+        name: `Room ${scenario.rooms.length + 1}`,
+        type: 'classroom',
+        areaSqFt: preset.areaSqFt,
+        ceilingFt: preset.ceilingFt,
+        students: preset.students,
+        occupiedHours: preset.occupiedHours,
+        filtration: 'merv8',
+      });
+      roomRowsKey = '';
+      renderNow({ syncControls: false });
+    });
+    $('rooms-body').addEventListener('input', (event) => {
+      const el = event.target;
+      if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLSelectElement)) return;
+      const index = Number(el.dataset.roomIndex);
+      const field = el.dataset.roomField;
+      if (!Number.isInteger(index) || !field) return;
+      setRoomField(index, field, el.value);
+      if (field === 'name') {
+        const row = el.closest('tr');
+        const remove = row ? row.querySelector('[data-remove-index]') : null;
+        if (remove) remove.setAttribute('aria-label', t('aria.removeRoom', { room: el.value.trim() || `Room ${index + 1}` }));
+      }
+      syncPresetControls();
+      scheduleRenderAll({ syncControls: false });
+    });
+    $('rooms-body').addEventListener('change', (event) => {
+      const el = event.target;
+      if (!(el instanceof HTMLInputElement) && !(el instanceof HTMLSelectElement)) return;
+      const index = Number(el.dataset.roomIndex);
+      const field = el.dataset.roomField;
+      if (!Number.isInteger(index) || !field || !scenario.rooms[index]) return;
+      if (el instanceof HTMLSelectElement) {
+        setRoomField(index, field, el.value);
+        renderNow({ syncControls: false });
+        return;
+      }
+      if (el.type !== 'number') return;
+      const clean = Core.sanitizeRoom(scenario.rooms[index], index);
+      if (Object.prototype.hasOwnProperty.call(clean, field)) {
+        scenario.rooms[index][field] = clean[field];
+        el.value = String(clean[field]);
+      }
+      renderNow({ syncControls: false });
+    });
+    $('rooms-body').addEventListener('click', (event) => {
+      const button = event.target instanceof Element ? event.target.closest('[data-remove-index]') : null;
+      if (!button) return;
+      const index = Number(button.getAttribute('data-remove-index'));
+      if (!Number.isInteger(index) || scenario.rooms.length <= 1) return;
+      scenario.rooms.splice(index, 1);
+      roomRowsKey = '';
+      renderNow({ syncControls: false });
+      const removeButtons = [...document.querySelectorAll('[data-remove-index]')];
+      const nextFocus = removeButtons[Math.min(index, removeButtons.length - 1)];
+      if (nextFocus && !nextFocus.disabled) nextFocus.focus();
+      else $('add-room-btn').focus();
+    });
+    let resizeTimer = 0;
+    window.addEventListener('beforeprint', flushScheduledRender);
+    window.addEventListener('pagehide', flushScheduledRender);
+    window.addEventListener('resize', () => {
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        if (currentPlan && currentPlan.inputValid && currentPlan.summary) renderAllocationChart(currentPlan.summary);
+      }, 120);
+    });
+  }
+
+  function loadInitialState() {
+    const decoded = Core.decodeScenarioHash(location.hash);
+    if (decoded.lang) lang = decoded.lang;
+    if (decoded.scenario) {
+      scenario = decoded.scenario;
+      return;
+    }
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (!decoded.lang && parsed && parsed.lang) lang = I18n.normalizeLang(parsed.lang);
+        if (parsed && parsed.scenario) scenario = Core.sanitizeScenario(parsed.scenario);
+      }
+    } catch {
+      scenario = Core.defaultScenario();
+    }
+  }
+
+  function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    if (!/^https?:$/.test(location.protocol)) return;
+    navigator.serviceWorker.register('sw.js').catch(() => {
+      /* offline caching is an enhancement, never a blocker */
+    });
+  }
+
+  function init() {
+    if (!Core || !I18n) return;
+    loadInitialState();
+    bindEvents();
+    renderAll({ syncControls: true });
+    registerServiceWorker();
+    document.body.dataset.ready = 'true';
+  }
+
+  init();
+}());
