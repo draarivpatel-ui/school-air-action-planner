@@ -41,10 +41,15 @@
     occupiedHours: Object.freeze({ min: 0, max: 12 }),
   });
 
+  /* Single-pass PM2.5 / wildfire-smoke filtration efficiencies aligned with ASHRAE 52.2
+     reporting. Every factor is a fraction in (0, 1]: MERV 8 or unknown captures about
+     20 percent of fine particles in one pass, and a MERV 13 filter captures about 85
+     percent. The upgrade factor replaces the existing MERV 8 factor when a room is
+     upgraded, so it is also 0.85 and never exceeds 1. */
   const FILTRATION = Object.freeze({
     none: Object.freeze({ factor: 0 }),
-    merv8: Object.freeze({ factor: 0.55, upgradeFactor: 1.15 }),
-    merv13: Object.freeze({ factor: 1.15 }),
+    merv8: Object.freeze({ factor: 0.20, upgradeFactor: 0.85 }),
+    merv13: Object.freeze({ factor: 0.85 }),
   });
 
   const PORTABLE_TYPES = Object.freeze({
@@ -246,6 +251,25 @@
 
   function emptyIntervention() {
     return { merv13: false, hepaUnits: 0, boxUnits: 0 };
+  }
+
+  /* Five-year lifecycle cost for one portable unit: the first-year purchase plus four
+     more years of replacement filters (years two through five). The per-cfm figure
+     divides that five-year total by the unit's clean-air delivery rate so HEPA and
+     box-fan kits compare on the same footing. */
+  function lifecycleCost5Year(type, costCase) {
+    const spec = PORTABLE_TYPES[type];
+    if (!spec) return null;
+    const firstYear = spec.firstYear[costCase];
+    const annual = spec.annual[costCase];
+    const fiveYear = firstYear + annual * 4;
+    return {
+      cadrCfm: spec.cadrCfm,
+      firstYear,
+      annual,
+      fiveYear,
+      perCfm: fiveYear / spec.cadrCfm,
+    };
   }
 
   function interventionKey(action) {
@@ -721,6 +745,7 @@
     steadyStateIndoor,
     evaluateRoom,
     mervCosts,
+    lifecycleCost5Year,
     enumerateRoomOptions,
     exactOptimize,
     targetPm25Digits,

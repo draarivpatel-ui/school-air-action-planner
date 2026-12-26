@@ -115,7 +115,7 @@ test('CSV preserves the raw outdoor input separately from the AQI-truncated valu
 
 test('CSV final PM2.5 does not show 9 with target_met no near the strict target', () => {
   const scenario = Core.defaultScenario();
-  scenario.outdoorPm25 = 53.8;
+  scenario.outdoorPm25 = 47.5;
   scenario.budget = 5000;
   const csv = Core.buildPlanCsv(Core.planCampus(scenario));
   const library = csv.split('\r\n').find((line) => line.includes(',Library,'));

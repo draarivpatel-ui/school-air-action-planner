@@ -165,8 +165,38 @@ test('radio groups sit in fieldsets with legends', () => {
 test('results announce through one debounced polite live region without noisy visual status regions', () => {
   assert.ok(/id="status-live" class="visually-hidden" role="status" aria-live="polite"/.test(html));
   assert.ok(!/id="status" class="status" role="status"/.test(html));
-  assert.ok(!/class="judge-proof" id="judge-proof" role="status"/.test(html));
   assert.ok(runtime['js/app.js'].includes('announceStatus(statusText)'));
+});
+
+test('the live Classroom Air Verdict strip sits immediately below the header above all inputs', () => {
+  const headerEnd = html.indexOf('</header>');
+  const verdictPos = html.indexOf('class="verdict-strip"');
+  const actionbarPos = html.indexOf('class="actionbar"');
+  const layoutPos = html.indexOf('class="layout"');
+  assert.ok(headerEnd > 0 && verdictPos > headerEnd, 'verdict strip follows the header');
+  assert.ok(verdictPos < actionbarPos, 'verdict strip precedes the action bar');
+  assert.ok(verdictPos < layoutPos, 'verdict strip precedes the scenario inputs and room table');
+  assert.ok(html.includes('id="verdict-line"'), 'verdict line has a stable DOM id');
+  assert.ok(runtime['js/app.js'].includes('renderVerdict(currentPlan)'), 'app renders the verdict');
+});
+
+test('no audience meta-talk, meta-strip, proof box or problem tagline remains in the page or runtime', () => {
+  for (const [name, src] of Object.entries(runtime)) {
+    assert.ok(!/judge-strip|judge-proof|judge-title|judge-run|judge-button/i.test(src), `${name} must not reference meta UI`);
+    assert.ok(!/class="problem"/i.test(src), `${name} must not have a problem tagline`);
+    assert.ok(!/>Judge demo</i.test(src), `${name} must not say Judge demo`);
+    assert.ok(!/Live proof\./i.test(src), `${name} must not say Live proof`);
+    assert.ok(!/\bjudge\b/i.test(src), `${name} must not mention reviewers`);
+  }
+});
+
+test('dark color scheme is supported with automatic tokens and light dark color-scheme', () => {
+  assert.ok(/color-scheme:\s*light dark/.test(css), 'root declares color-scheme: light dark');
+  assert.ok(/@media \(prefers-color-scheme: dark\)/.test(css), 'dark media query exists');
+  const darkBlock = css.slice(css.indexOf('@media (prefers-color-scheme: dark)'));
+  for (const token of ['--paper', '--card', '--field', '--ink', '--muted', '--rule', '--rule-strong', '--accent', '--on-accent', '--sel', '--focus']) {
+    assert.ok(darkBlock.includes(`${token}:`), `dark mode defines ${token}`);
+  }
 });
 
 test('room inventory exposes a validation message and corrects numeric values on change', () => {
@@ -177,8 +207,14 @@ test('room inventory exposes a validation message and corrects numeric values on
 });
 
 test('room inventory inputs are wide enough for portable names and five-digit areas', () => {
-  assert.ok(/\.room-table input\[type="number"\] \{[^}]*width: 8.5ch/.test(css));
-  assert.ok(/\.room-table input\.room-name \{[^}]*width: 21ch/.test(css));
+  assert.ok(/\.room-table input\[type="number"\] \{[^}]*width: 8ch/.test(css));
+  assert.ok(/\.room-table input\.room-name \{[^}]*width: 18ch/.test(css));
+});
+
+test('the filter select is wide enough that MERV 8 or unknown never truncates', () => {
+  const m = css.match(/\.room-table select \{[^}]*min-width: (\d+)ch/);
+  assert.ok(m, 'filter select min-width is defined in ch');
+  assert.ok(Number(m[1]) >= 17, `filter select min-width ${m[1]}ch must fit "MERV 8 or unknown" (17 characters)`);
 });
 
 test('skip link uses JavaScript focus control for its results target', () => {
@@ -239,11 +275,12 @@ test('preset controls resynchronize after edits and removal restores keyboard fo
 });
 
 test('static fallback text matches the narrowed runtime preset and next-funding copy', () => {
-  assert.ok(html.includes('Run wildfire smoke demo'));
+  assert.ok(html.includes('Show me'));
   assert.ok(html.includes('Full-campus grant round'));
   assert.ok(html.includes('Best single additions if more funding arrives'));
   assert.ok(!html.includes('Run smoke-day budget demo'));
   assert.ok(!html.includes('District planning round'));
+  assert.ok(!html.includes('Run wildfire smoke demo'));
 });
 
 test('print impact appears before strict coverage in document order', () => {
@@ -312,7 +349,7 @@ test('category meaning never relies on colour alone because category name, numbe
 test('touch targets are sized to at least 44 px in CSS', () => {
   assert.ok(/button \{[^}]*min-width: 44px; min-height: 44px/.test(css));
   assert.ok(/\.seg > span \{[^}]*min-height: 44px/.test(css));
-  assert.ok(/\.judge-run, \.demo \{[^}]*min-height: 52px/.test(css));
+  assert.ok(/\.demo \{[^}]*min-height: 52px/.test(css));
   assert.ok(/\.print, \.secondary \{[^}]*min-height: 44px/.test(css));
   assert.ok(/\.room-table input, \.room-table select, \.plan-table input \{[^}]*min-height: 44px/.test(css));
 });
@@ -345,6 +382,42 @@ for (const [fg, bg] of pairs) {
     assert.ok(ratio(tokens[fg], tokens[bg]) >= 4.5, `${ratio(tokens[fg], tokens[bg]).toFixed(2)}`);
   });
 }
+
+/* WCAG 1.4.11: control borders must reach 3:1 against the surfaces they sit on. */
+const borderPairs = [
+  ['rule-strong', 'field'], ['rule-strong', 'card'], ['rule-strong', 'paper'],
+];
+for (const [fg, bg] of borderPairs) {
+  test(`control border ${fg} on ${bg} is at least 3 to 1 (WCAG 1.4.11)`, () => {
+    assert.ok(tokens[fg] && tokens[bg], `${fg} ${bg} defined`);
+    assert.ok(ratio(tokens[fg], tokens[bg]) >= 3.0, `${ratio(tokens[fg], tokens[bg]).toFixed(2)}`);
+  });
+}
+
+/* Dark mode tokens must meet the same contrast bars as light mode. */
+const darkStart = css.indexOf('@media (prefers-color-scheme: dark)');
+const darkEnd = css.indexOf('}', css.indexOf('{', darkStart));
+const darkCss = css.slice(darkStart, darkEnd);
+const darkTokens = Object.fromEntries([...darkCss.matchAll(/--([a-z0-9_-]+):\s*(#[0-9a-f]{6})/gi)].map((m) => [m[1], m[2]]));
+for (const [fg, bg] of pairs) {
+  test(`dark contrast ${fg} on ${bg} is at least 4.5 to 1`, () => {
+    assert.ok(darkTokens[fg] && darkTokens[bg], `dark ${fg} ${bg} defined`);
+    assert.ok(ratio(darkTokens[fg], darkTokens[bg]) >= 4.5, `${ratio(darkTokens[fg], darkTokens[bg]).toFixed(2)}`);
+  });
+}
+for (const [fg, bg] of borderPairs) {
+  test(`dark control border ${fg} on ${bg} is at least 3 to 1 (WCAG 1.4.11)`, () => {
+    assert.ok(darkTokens[fg] && darkTokens[bg], `dark ${fg} ${bg} defined`);
+    assert.ok(ratio(darkTokens[fg], darkTokens[bg]) >= 3.0, `${ratio(darkTokens[fg], darkTokens[bg]).toFixed(2)}`);
+  });
+}
+
+test('the five-year lifecycle cost card is rendered from the engine cost model', () => {
+  assert.ok(html.includes('id="lifecycle-copy"'), 'lifecycle copy element exists');
+  assert.ok(html.includes('data-i18n="lifecycle.heading"'), 'lifecycle heading is translated');
+  assert.ok(runtime['js/app.js'].includes('Core.lifecycleCost5Year'), 'app uses the engine lifecycle model');
+  assert.ok(runtime['js/core.js'].includes('function lifecycleCost5Year'), 'core exports lifecycleCost5Year');
+});
 
 test('print uses US Letter with half-inch margins', () => {
   assert.ok(/@page \{ size: letter; margin: 0\.5in; \}/.test(css));

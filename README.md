@@ -1,5 +1,8 @@
 # School Air Action Planner
 
+- Live demo: https://aariv.xyz/school-air-action-planner/
+- Public repo: https://github.com/draarivpatel-ui/school-air-action-planner
+
 A no-login, zero-dependency browser prototype that turns one outdoor PM2.5 value, a campus room inventory and a fixed clean-air grant budget into a ranked school-wide funding plan.
 
 It is built for the budget question a nurse, teacher, PTA member, coach or facilities lead faces before smoke season: which rooms should receive the first dollars, and what should the school buy first?
@@ -15,6 +18,9 @@ It is built for the budget question a nurse, teacher, PTA member, coach or facil
 5. **Shows target coverage.** It reports the share of student-hours modeled at or below 9.0 µg/m³ before and after funding, and the estimated cost to reach that target everywhere when it is possible within the modeled equipment limits.
 6. **Exports the decision.** One click downloads a CSV with formula-injection escaping. Another opens a one-page US Letter budget proposal for a PTA, principal, school board or facilities conversation. A plan that funds more than four rooms prints on a compact sheet, so the twelve-room maximum stays on one page in English and Spanish.
 7. **Works in English and Spanish.** Interface text, results and the print proposal switch languages together. The CSV keeps stable machine-readable English headers, includes scenario metadata and a UTF-8 BOM for spreadsheet compatibility, and uses formula-injection escaping. Room names are user data and stay as entered.
+8. **Leads with a plain-language verdict.** A live Classroom Air Verdict strip directly below the header states the outdoor AQI category, rooms funded, dollars planned and the modeled PM2.5 drop in µg/m³, recomputed on every edit and visible within the first screen on desktop and mobile.
+9. **Surfaces five-year lifecycle costs.** A cost card compares commercial HEPA units and box-fan filter kits on upfront plus five-year filter replacement cost per cfm using the engine's exact cost model.
+10. **Supports dark mode automatically.** The `prefers-color-scheme: dark` media query swaps to a dark token set with `color-scheme: light dark`. All text contrast stays at or above 4.5:1 and all control borders at or above 3:1 in both light and dark modes (WCAG 1.4.3 and 1.4.11).
 
 ## Quick start
 
@@ -31,15 +37,15 @@ python3 -m http.server 8000
 
 The same server command is available as `npm start`. Static hosting needs no generation step; `.nojekyll` is included.
 
-## Try the judge demo
+## What the page shows first
 
-The page opens on the wildfire smoke demonstration: outdoor PM2.5 148.6 µg/m³ and a `$1,500` middle-case first-year budget. In the verified model run it allocates `$1,320` of that budget across three rooms, chooses three commercial HEPA units and reports a 26,715 point reduction in the threshold-weighted exposure index. It leaves `$180` unspent because every remaining useful addition costs more than that. The AQI readout is 224, Very Unhealthy, under the EPA 2024 PM2.5 breakpoints.
+The page opens on the wildfire smoke demonstration: outdoor PM2.5 148.6 µg/m³ and a `$1,500` middle-case first-year budget. A live Classroom Air Verdict strip sits directly below the header, above every input, and reads in plain language: Very Unhealthy outdoor air at AQI 224, four rooms funded for `$1,498`, and modeled classroom PM2.5 dropping from 77.1 to 32.4 µg/m³ across funded rooms. The verdict recomputes on every budget, scenario or room edit. The plan chooses two MERV 13 upgrades and two commercial HEPA units, leaving `$2` unspent because every remaining useful addition costs more than that. The AQI readout is 224, Very Unhealthy, under the EPA 2024 PM2.5 breakpoints.
 
 Useful comparison cases:
 
 - Moderate smoke, PM2.5 38.2 and `$1,500`: a mixed MERV 13 and portable HEPA allocation.
-- Moderate smoke, PM2.5 38.2 and `$5,000`: all eight demonstration rooms reach the modeled target, spending `$4,946` in the middle case.
-- Wildfire smoke, PM2.5 148.6 and `$5,000`: seven rooms receive portable HEPA funding, spending `$4,840` in the middle case.
+- Moderate smoke, PM2.5 38.2 and `$6,000`: all eight demonstration rooms reach the modeled target, spending `$5,960` in the middle case.
+- Wildfire smoke, PM2.5 148.6 and `$5,000`: all eight rooms receive portable HEPA funding, spending `$4,840` in the middle case.
 
 These are demonstration outputs, not claims about a real campus.
 
@@ -59,11 +65,17 @@ total removal changes = outdoor air changes + deposition + mechanical filtration
 | Indoor deposition | 0.2 air changes per hour |
 | Commercial HEPA unit | 450 cfm, up to 4 per room |
 | Box-fan filter kit | 260 cfm, up to 2 per room, only when enabled |
-| MERV 13 upgrade | Available only for rooms marked MERV 8 or unknown |
+| MERV 8 or unknown filter | 0.20 single-pass PM2.5 efficiency (ASHRAE 52.2 aligned) |
+| MERV 13 filter | 0.85 single-pass PM2.5 efficiency (ASHRAE 52.2 aligned) |
+| MERV 13 upgrade | Available only for rooms marked MERV 8 or unknown; replaces the 0.20 factor with 0.85 |
 | Outdoor air changes | 0.5 to 1.0 per hour by room type |
-| Existing mechanical clean air | 0.45 to 1.2 system air changes times the filter factor |
+| Existing mechanical clean air | 0.45 to 1.2 system air changes times the filter factor, never above the system rate |
+
+Every filtration factor is a fraction in (0, 1]. No factor exceeds 1.0, so filtration can never remove more particles than enter the system in a single pass.
 
 Planning costs scale with floor area for MERV upgrades. In the middle case the formula is `$200` plus `$0.08` per square foot for the first year and `$100` plus `$0.04` per square foot annually. Commercial HEPA units use low, middle and high first-year planning costs of `$320`, `$440` and `$690`, with middle recurring filter cost `$90` per year. Box-fan kits use `$120`, `$160` and `$230` first-year planning costs, with middle recurring cost `$70` per year. These are editable assumptions in `js/core.js`, not quotes.
+
+The results include a five-year lifecycle cost comparison per cfm. In the middle case a commercial HEPA unit costs `$440` upfront plus `$90` per year in filters, about `$800` over five years or `$1.78` per cfm. A box-fan filter kit costs `$160` upfront plus `$70` per year, about `$440` over five years or `$1.69` per cfm. The comparison follows the selected cost case.
 
 AQI categories use the EPA 2024 revised PM2.5 breakpoints. Concentrations are truncated to 0.1 µg/m³ before lookup. Above 325.4 µg/m³ the app reports `500+` rather than inventing a larger index.
 
@@ -128,9 +140,9 @@ npm run check
 node tests/browser-audit.js
 ```
 
-**Node tests: 160 of 160 pass.** They cover EPA category edges, truncation, hostile input validation, hand-derived room physics, MERV availability, optional box-fan packages, brute-force agreement across deterministic optimizer fuzz cases, zero and clean-air edge cases, demonstration portfolios, determinism, invalid-input withholding, hostile room names, invisible and bidirectional character stripping, state hash round trips, cost cases, CSV formula-injection escaping, CRLF output, just-missed target rounding, the unspent remainder, the twelve-room limit, print column proportions and header wrapping, the compact sheet rule, share-link hash handling, the skip link target, social preview tags and image, translation parity, CSP rules, external URL bans with one narrow first-party social preview allowance, classic `file://` script loading, service-worker inventory, HTML safety, labels, touch-target CSS, contrast tokens, print rules, honesty labels, dash scanning and private-path scanning.
+**Node tests: 190 of 190 pass.** They cover EPA category edges, truncation, hostile input validation, hand-derived room physics, MERV filtration factors staying at or below 1.0, mechanical clean air never exceeding the system rate, MERV availability, optional box-fan packages, five-year lifecycle cost per cfm, brute-force agreement across deterministic optimizer fuzz cases, zero and clean-air edge cases, demonstration portfolios, determinism, invalid-input withholding, hostile room names, invisible and bidirectional character stripping, state hash round trips, cost cases, CSV formula-injection escaping, CRLF output, just-missed target rounding, the unspent remainder, the twelve-room limit, print column proportions and header wrapping, the compact sheet rule, share-link hash handling, the skip link target, social preview tags and image, translation parity, zero audience meta-talk in any string, plain-language verdict copy without invented index units, CSP rules, external URL bans with one narrow first-party social preview allowance, classic `file://` script loading, service-worker inventory, HTML safety, labels, touch-target CSS, light and dark contrast tokens including WCAG 1.4.11 control borders, filter select width against truncation, verdict strip position above all inputs, print rules, honesty labels, dash scanning and private-path scanning.
 
-**Browser audit: 105 of 105 checks pass** in throwaway headless Chromium profiles at 1280 by 800 and 390 by 844. It verifies the demo allocation, EPA 224 Very Unhealthy result, zero horizontal overflow, 44 px effective touch targets including the skip link, accessible names, SVG label bounds, inventory input visibility, the visible filter column next to room type, real button clicks, skip-link focus movement, PM number and slider synchronization, preset deselection, the Custom preset staying in step with the loaded scenario, reset and typed-value handling, budget recomputation, the unspent remainder on screen and in print in both languages, ranked purchases, ROI, first-unit and added-unit funding wording, room-input validation and writeback, add/remove-room behavior, the twelve-room limit notice and the feedback for a refused add, same-row keyboard focus retention, invalid-input export blocking, moderate-smoke target coverage, target-boundary display precision, distinct raw and threshold CSV metric names, real CSV Blob bytes including the UTF-8 BOM and scenario metadata, a share link pasted into an open tab, one-page English and Spanish print PDFs, one-page twelve-room print cases in English and Spanish with 70 character room names and box-fan kits enabled, an unbreakable room-name case, a check that no print cell text spills out of its column and that these sheets keep at least six percent of the printable height free, zero console and page errors, zero foreign requests, phone layout, direct `file://` loading, service-worker registration and offline recomputation from the cache.
+**Browser audit: 115 of 115 checks pass** in throwaway headless Chromium profiles at 1280 by 800 and 390 by 844 in both light and dark color schemes. It verifies the demo allocation, EPA 224 Very Unhealthy result, the live Classroom Air Verdict within the first 800px desktop and 844px mobile, plain-language verdict copy without invented index units, the five-year lifecycle cost card, zero horizontal overflow, 44 px effective touch targets including the skip link, accessible names, SVG label bounds, inventory input visibility, the visible filter column next to room type, real button clicks, skip-link focus movement, PM number and slider synchronization, preset deselection, the Custom preset staying in step with the loaded scenario, reset and typed-value handling, budget recomputation, the unspent remainder on screen and in print in both languages, ranked purchases, ROI, first-unit and added-unit funding wording, room-input validation and writeback, add/remove-room behavior, the twelve-room limit notice and the feedback for a refused add, same-row keyboard focus retention, invalid-input export blocking, moderate-smoke target coverage, target-boundary display precision, distinct raw and threshold CSV metric names, real CSV Blob bytes including the UTF-8 BOM and scenario metadata, a share link pasted into an open tab, one-page English and Spanish print PDFs, one-page twelve-room print cases in English and Spanish with 70 character room names and box-fan kits enabled, an unbreakable room-name case, a check that no print cell text spills out of its column and that these sheets keep at least six percent of the printable height free, dark mode rendering with zero overflow, zero console and page errors, zero foreign requests, phone layout, direct `file://` loading, service-worker registration and offline recomputation from the cache.
 
 Sample output: [English budget proposal](docs/evidence/action-sheet-en.pdf), [Spanish budget proposal](docs/evidence/action-sheet-es.pdf), [twelve-room budget proposal](docs/evidence/action-sheet-12room-en.pdf), [twelve-room Spanish budget proposal with long room names and box-fan kits](docs/evidence/action-sheet-12room-es.pdf), [mobile results](docs/evidence/mobile-en-results.png).
 

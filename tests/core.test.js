@@ -73,7 +73,7 @@ test('standard classroom baseline matches the hand-derived mass balance', () => 
   const room = scenario.rooms[0];
   const baseline = Core.evaluateRoom(room, 148.6, { merv13: false, hepaUnits: 0, boxUnits: 0 });
   const source = 0.8 * 0.6 * 148.6;
-  const hvac = 1.1 * 0.55;
+  const hvac = 1.1 * 0.20;
   const expected = source / (0.6 + 0.2 + hvac);
   close(baseline.indoorPm25, expected, 1e-10);
   close(baseline.hvacAch, hvac, 1e-12);
@@ -85,10 +85,34 @@ test('MERV 13 upgrade changes only the modeled mechanical clean-air rate', () =>
   const room = scenario.rooms[0];
   const before = Core.evaluateRoom(room, 148.6, { merv13: false, hepaUnits: 0, boxUnits: 0 });
   const after = Core.evaluateRoom(room, 148.6, { merv13: true, hepaUnits: 0, boxUnits: 0 });
-  close(before.hvacAch, 1.1 * 0.55, 1e-12);
-  close(after.hvacAch, 1.1 * 1.15, 1e-12);
+  close(before.hvacAch, 1.1 * 0.20, 1e-12);
+  close(after.hvacAch, 1.1 * 0.85, 1e-12);
   assert.ok(after.indoorPm25 < before.indoorPm25);
   assert.equal(after.portableAch, 0);
+});
+
+test('every filtration efficiency factor is a physically valid fraction at or below 1.0', () => {
+  for (const [key, spec] of Object.entries(Core.FILTRATION)) {
+    assert.ok(spec.factor >= 0 && spec.factor <= 1, `${key} factor ${spec.factor} must be in [0, 1]`);
+    if (spec.upgradeFactor !== undefined) {
+      assert.ok(spec.upgradeFactor > 0 && spec.upgradeFactor <= 1, `${key} upgradeFactor ${spec.upgradeFactor} must be in (0, 1]`);
+    }
+  }
+  assert.equal(Core.FILTRATION.merv8.factor, 0.20);
+  assert.equal(Core.FILTRATION.merv8.upgradeFactor, 0.85);
+  assert.equal(Core.FILTRATION.merv13.factor, 0.85);
+  assert.equal(Core.FILTRATION.none.factor, 0);
+});
+
+test('mechanical clean air never exceeds the room system air changes per hour', () => {
+  const scenario = Core.defaultScenario();
+  for (const room of scenario.rooms) {
+    for (const upgraded of [false, true]) {
+      const ach = Core.mechanicalAch(room, upgraded);
+      const systemAch = Core.ROOM_TYPES[room.type].systemAch;
+      assert.ok(ach <= systemAch + 1e-12, `${room.name} upgraded=${upgraded}: ${ach} <= ${systemAch}`);
+    }
+  }
 });
 
 test('commercial HEPA clean-air changes follow CADR times minutes divided by volume', () => {
@@ -220,9 +244,10 @@ test('the demonstration wildfire scenario reproduces the expected institutional 
   assert.equal(plan.outdoor.aqi, 224);
   assert.equal(plan.outdoor.key, 'very_unhealthy');
   assert.equal(plan.summary.spent <= plan.scenario.budget, true);
-  assert.equal(plan.summary.fundedRooms, 3);
-  assert.equal(plan.summary.interventionTotals.hepaUnits, 3);
-  assert.ok(plan.summary.thresholdBenefit > 25000);
+  assert.equal(plan.summary.fundedRooms, 4);
+  assert.equal(plan.summary.interventionTotals.hepaUnits, 2);
+  assert.equal(plan.summary.interventionTotals.mervRooms, 2);
+  assert.ok(plan.summary.thresholdBenefit > 35000);
   assert.ok(plan.summary.firstStepComparisons.length >= 2);
 });
 
@@ -238,23 +263,23 @@ test('moderate smoke produces a mixed MERV and portable allocation at the same s
 test('larger district budget increases target coverage without exceeding the budget', () => {
   const scenario = Core.defaultScenario();
   scenario.outdoorPm25 = 38.2;
-  scenario.budget = 5000;
+  scenario.budget = 6000;
   const plan = Core.planCampus(scenario);
   assert.equal(plan.summary.roomsAtTarget, 8);
   assert.equal(plan.summary.finalCoveragePct, 100);
-  assert.equal(plan.summary.spent <= 5000, true);
+  assert.equal(plan.summary.spent <= 6000, true);
 });
 
 
 
-test('funded-room weighted impact gives the judge a concrete before and after', () => {
+test('funded-room weighted impact gives a concrete before and after in plain language', () => {
   const plan = Core.planCampus(Core.defaultScenario());
   const impact = plan.summary.fundedImpact;
   assert.ok(impact);
-  assert.ok(Math.abs(impact.weightedBaselinePm25 - 68.2407) < 0.001);
-  assert.ok(Math.abs(impact.weightedFinalPm25 - 30.6406) < 0.001);
-  assert.ok(Math.abs(impact.reductionPct - 55.0993) < 0.001);
-  assert.ok(Math.abs(impact.studentHours - 710.5) < 0.001);
+  assert.ok(Math.abs(impact.weightedBaselinePm25 - 77.0881) < 0.001);
+  assert.ok(Math.abs(impact.weightedFinalPm25 - 32.3675) < 0.001);
+  assert.ok(Math.abs(impact.reductionPct - 58.0123) < 0.001);
+  assert.ok(Math.abs(impact.studentHours - 808) < 0.001);
 });
 
 test('blank room numeric input falls back to the room-type planning default rather than zero', () => {
@@ -382,6 +407,31 @@ test('roiPer1000 is zero for zero cost and scaled for funded actions', () => {
   assert.equal(Core.roiPer1000(5000000, 250), 20);
 });
 
+test('five-year lifecycle cost combines upfront and four years of filter replacements per cfm', () => {
+  const hepa = Core.lifecycleCost5Year('hepa', 'mid');
+  assert.equal(hepa.cadrCfm, 450);
+  assert.equal(hepa.firstYear, 440);
+  assert.equal(hepa.annual, 90);
+  assert.equal(hepa.fiveYear, 440 + 90 * 4);
+  close(hepa.perCfm, (440 + 90 * 4) / 450, 1e-12);
+  const box = Core.lifecycleCost5Year('box', 'mid');
+  assert.equal(box.cadrCfm, 260);
+  assert.equal(box.firstYear, 160);
+  assert.equal(box.annual, 70);
+  assert.equal(box.fiveYear, 160 + 70 * 4);
+  close(box.perCfm, (160 + 70 * 4) / 260, 1e-12);
+  // Box kits cost less per cfm than commercial HEPA in the middle case.
+  assert.ok(box.perCfm < hepa.perCfm);
+  // Every cost case produces a positive per-cfm figure.
+  for (const costCase of ['low', 'mid', 'high']) {
+    for (const type of ['hepa', 'box']) {
+      const lc = Core.lifecycleCost5Year(type, costCase);
+      assert.ok(lc.fiveYear > 0 && lc.perCfm > 0, `${type} ${costCase}`);
+    }
+  }
+  assert.equal(Core.lifecycleCost5Year('unknown', 'mid'), null);
+});
+
 test('room and scenario sanitizers clamp absurd values to documented planning bounds', () => {
   const sc = Core.sanitizeScenario({
     outdoorPm25: 150,
@@ -418,9 +468,9 @@ test('the summary reports the unspent remainder and never a negative one', () =>
     return Core.planCampus(scenario);
   };
   const demo = run(1500);
-  assert.equal(demo.summary.spent, 1320);
-  assert.equal(demo.summary.remaining, 180);
-  assert.equal(run(1320).summary.remaining, 0, 'a budget the plan spends exactly leaves nothing');
+  assert.equal(demo.summary.spent, 1498);
+  assert.equal(demo.summary.remaining, 2);
+  assert.equal(run(1498).summary.remaining, 0, 'a budget the plan spends exactly leaves nothing');
   assert.equal(run(0).summary.remaining, 0);
   const large = run(100000);
   assert.equal(large.summary.remaining, 100000 - large.summary.spent);

@@ -602,8 +602,51 @@
     });
     $('status').textContent = statusText;
     announceStatus(statusText);
-    $('judge-proof').dataset.verdict = s.spent > 0 ? 'pass' : 'idle';
-    $('judge-proof-text').textContent = t('judge.proof', { spent: money(s.spent), rooms: integer(s.fundedRooms), benefit: integer(Math.round(s.thresholdBenefit)) });
+  }
+
+  function renderVerdict(plan) {
+    const line = $('verdict-line');
+    if (!plan.inputValid || !plan.outdoor.inputValid) {
+      line.textContent = t('verdict.invalid');
+      return;
+    }
+    const s = plan.summary;
+    const category = t(`category.${plan.outdoor.key}`);
+    const aqi = plan.outdoor.beyondIndex ? '500+' : String(plan.outdoor.aqi);
+    if (s.fundedRooms === 0 || !s.fundedImpact) {
+      line.textContent = t('verdict.noFunding', { category, aqi });
+      return;
+    }
+    line.textContent = t('verdict.line', {
+      category,
+      aqi,
+      rooms: integer(s.fundedRooms),
+      spent: money(s.spent),
+      before: number1(s.fundedImpact.weightedBaselinePm25),
+      after: number1(s.fundedImpact.weightedFinalPm25),
+    });
+  }
+
+  function money2(value) {
+    return new Intl.NumberFormat(lang === 'es' ? 'es-US' : 'en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(value);
+  }
+
+  function renderLifecycle(plan) {
+    const copy = $('lifecycle-copy');
+    const costCase = plan.scenario.costCase;
+    const hepa = Core.lifecycleCost5Year('hepa', costCase);
+    const box = Core.lifecycleCost5Year('box', costCase);
+    copy.textContent = t('lifecycle.line', {
+      hepaUpfront: money(hepa.firstYear),
+      hepaAnnual: money(hepa.annual),
+      hepaTotal: money(hepa.fiveYear),
+      hepaPerCfm: money2(hepa.perCfm),
+      boxUpfront: money(box.firstYear),
+      boxAnnual: money(box.annual),
+      boxTotal: money(box.fiveYear),
+      boxPerCfm: money2(box.perCfm),
+      costCase: t(`cost.${costCase}`),
+    });
   }
 
   function renderPrint(plan) {
@@ -724,14 +767,15 @@
       const statusText = t('status.invalid');
       $('status').textContent = statusText;
       announceStatus(statusText);
-      $('judge-proof').dataset.verdict = 'idle';
-      $('judge-proof-text').textContent = t('judge.invalid');
+      renderVerdict(currentPlan);
       persist();
       return;
     }
+    renderVerdict(currentPlan);
     renderAqi(currentPlan);
     renderSummary(currentPlan);
     renderImpact(currentPlan.summary);
+    renderLifecycle(currentPlan);
     renderAllocationChart(currentPlan.summary);
     renderRoi(currentPlan.summary);
     renderPlanTable(currentPlan.summary);

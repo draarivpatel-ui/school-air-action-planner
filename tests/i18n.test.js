@@ -75,16 +75,38 @@ test('no translation contains an unresolved conflict marker or HTML tag', () => 
   }
 });
 
-test('dynamic proof and metric-detail copy is dictionary driven in both languages', () => {
+test('dynamic verdict and metric-detail copy is dictionary driven in both languages', () => {
   const { readFileSync } = require('node:fs');
   const { join } = require('node:path');
   const app = readFileSync(join(__dirname, '..', 'js', 'app.js'), 'utf8');
-  for (const key of ['judge.proof', 'summary.coverageBefore', 'summary.roomsOf', 'summary.exposureDetail', 'impact.line']) {
+  for (const key of ['verdict.line', 'verdict.noFunding', 'verdict.invalid', 'lifecycle.line', 'summary.coverageBefore', 'summary.roomsOf', 'summary.exposureDetail', 'impact.line']) {
     assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS.en, key), key);
     assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS.es, key), key);
     assert.ok(app.includes(`t('${key}'`), key);
   }
-  assert.ok(!app.includes('rooms funded, ${integer'), 'proof sentence must not be hardcoded English');
+  assert.ok(!app.includes('rooms funded, ${integer'), 'verdict sentence must not be hardcoded English');
+});
+
+test('no audience meta-talk remains in any translation string', () => {
+  for (const lang of ['en', 'es']) {
+    for (const [key, value] of Object.entries(I18n.STRINGS[lang])) {
+      assert.ok(!/^judge\./.test(key), `${lang} ${key} must not be a meta key`);
+      assert.ok(!/\bjudge\b/i.test(value), `${lang} ${key} must not mention reviewers`);
+      assert.ok(!/live proof/i.test(value), `${lang} ${key} must not say live proof`);
+    }
+  }
+});
+
+test('the verdict leads with plain human language and real units, not invented index units', () => {
+  const en = I18n.t('en', 'verdict.line', { category: 'Very Unhealthy', aqi: '224', rooms: '4', spent: '$1,498', before: '77.1', after: '32.4' });
+  assert.ok(en.includes('Very Unhealthy'));
+  assert.ok(en.includes('AQI 224'));
+  assert.ok(en.includes('4 rooms funded for $1,498'));
+  assert.ok(en.includes('77.1'));
+  assert.ok(en.includes('32.4'));
+  assert.ok(en.includes('µg/m³'));
+  assert.ok(!en.includes('exposure-index'), 'verdict must not use invented exposure-index units');
+  assert.ok(!en.includes('index points'), 'verdict must not use index points');
 });
 
 test('the unspent remainder sentence names the remainder and the budget in both languages', () => {

@@ -35,16 +35,13 @@
     <button type="button" class="lang" id="lang-toggle" lang="es" data-i18n="lang.switch" data-i18n-aria="lang.switchLabel" aria-label="Cambiar a español">Español</button>
   </header>
 
-  <section class="judge-strip" aria-labelledby="judge-title">
-    <h2 id="judge-title" class="visually-hidden" data-i18n="judge.title">Judge demo</h2>
-    <p class="problem" data-i18n="judge.problem">Smoke days leave schools choosing which rooms get cleaner air first. This planner turns a PM2.5 value, a room inventory and a fixed grant budget into a ranked, printable funding plan.</p>
-    <button type="button" class="judge-run" id="demo-btn" data-i18n="judge.button">Run wildfire smoke demo</button>
-    <div class="judge-proof" id="judge-proof">
-      <span id="judge-proof-text">The demo computes a real allocation when the page opens.</span>
-    </div>
+  <section class="verdict-strip" aria-labelledby="verdict-title">
+    <h2 id="verdict-title" class="visually-hidden" data-i18n="verdict.title">Classroom Air Verdict</h2>
+    <p class="verdict-line" id="verdict-line">Enter valid inputs to see the live classroom air verdict.</p>
   </section>
 
   <section class="actionbar" aria-label="Actions">
+    <button type="button" class="demo" id="demo-btn" data-i18n="actions.demo" data-i18n-aria="actions.demoLabel" aria-label="Show me the wildfire smoke scenario">Show me</button>
     <button type="button" class="demo" id="optimize-btn" data-i18n="actions.optimize">Recompute allocation</button>
     <button type="button" class="secondary" id="csv-btn" data-i18n="actions.csv">Download CSV</button>
     <button type="button" class="print" id="print-btn" data-i18n="actions.print">Print budget proposal</button>
@@ -172,6 +169,11 @@
 
           <section class="impact-strip" id="impact-strip" hidden>
             <p id="impact-copy"></p>
+          </section>
+
+          <section class="card lifecycle-card" aria-labelledby="lifecycle-heading">
+            <h2 id="lifecycle-heading" data-i18n="lifecycle.heading">Five-year cost per cfm</h2>
+            <p id="lifecycle-copy"></p>
           </section>
 
           <section class="card aqi-card" aria-labelledby="aqi-heading">
