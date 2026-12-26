@@ -206,7 +206,7 @@ test('room inventory exposes a validation message and corrects numeric values on
   assert.ok(html.includes('id="rooms-error" role="alert"'));
   assert.ok(runtime['js/app.js'].includes('updateRoomValidation()'));
   assert.ok(runtime['js/app.js'].includes("setRoomField(index, field, el.value)"));
-  assert.ok(runtime['js/app.js'].includes('Core.sanitizeRoom(scenario.rooms[index], index)'));
+  assert.ok(runtime['js/app.js'].includes('Core.sanitizeRoom(scenario.rooms[index], index, defaultRoomName(index + 1))'));
 });
 
 test('room inventory inputs are wide enough for portable names and five-digit areas', () => {
@@ -335,6 +335,17 @@ test('dynamic room controls receive accessible aria labels in app code', () => {
   }
 });
 
+test('new and unnamed rooms use the localized default room name instead of hardcoded English', () => {
+  const app = runtime['js/app.js'];
+  assert.ok(!app.includes('`Room ${'), 'app.js must not hardcode English default room names');
+  assert.ok(app.includes("'room.defaultName'"), 'app.js resolves the default room name through the dictionary');
+  assert.ok(app.includes('defaultRoomName(scenario.rooms.length + 1)'), 'add-room uses the localized default name');
+  assert.ok(app.includes('el.value.trim() || defaultRoomName(index + 1)'), 'remove-button aria fallback uses the localized default name');
+  const I18n = require('../js/i18n.js');
+  assert.equal(I18n.t('en', 'room.defaultName', { index: 9 }), 'Room 9');
+  assert.equal(I18n.t('es', 'room.defaultName', { index: 9 }), 'Salón 9');
+});
+
 test('allocation chart is drawn as SVG with title and description', () => {
   assert.ok(runtime['js/app.js'].includes("svgEl('svg'"));
   assert.ok(runtime['js/app.js'].includes("svgEl('title'"));
@@ -442,8 +453,8 @@ for (const [fg, bg] of barPairs) {
   });
 }
 
-test('service worker cache name is bumped to v2026-12-26', () => {
-  assert.ok(sw.includes("school-air-action-planner-v2026-12-26"), 'cache version bumped');
+test('service worker cache name is bumped to v2026-12-26-v3', () => {
+  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-26-v3'"), 'cache version bumped');
 });
 
 test('compact print sheet table text is at least 9pt for legibility', () => {
@@ -452,16 +463,27 @@ test('compact print sheet table text is at least 9pt for legibility', () => {
   assert.ok(compact >= 9, `compact print table ${compact}pt must be >= 9pt`);
 });
 
-test('filtration disclosure and share-link budget warning strings exist in both languages', () => {
+test('filtration disclosure and share-link budget warning strings exist in both languages and state the accurate ASHRAE 52.2-2017 minimums', () => {
   const I18n = require('../js/i18n.js');
   for (const lang of ['en', 'es']) {
     assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS[lang], 'methods.filtration'), `${lang} methods.filtration`);
     assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS[lang], 'error.budgetShareLink'), `${lang} error.budgetShareLink`);
-    assert.ok(I18n.t(lang, 'methods.filtration').includes('ASHRAE'), `${lang} mentions ASHRAE`);
-    assert.ok(I18n.t(lang, 'methods.filtration').includes('50'), `${lang} discloses 50-65 percent E1 range`);
+    assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS[lang], 'error.budgetShareLinkAdjusted'), `${lang} error.budgetShareLinkAdjusted`);
+    assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS[lang], 'room.defaultName'), `${lang} room.defaultName`);
+    const filtration = I18n.t(lang, 'methods.filtration');
+    assert.ok(filtration.includes('ASHRAE'), `${lang} mentions ASHRAE`);
+    assert.ok(filtration.includes('52.2-2017'), `${lang} cites the 2017 revision`);
+    assert.ok(filtration.includes(lang === 'es' ? 'al menos el 50 por ciento' : 'at least 50 percent'), `${lang} states the MERV 13 E1 floor of at least 50 percent`);
+    assert.ok(!/50\s+to\s+65|50\s+al\s+65|50-65/.test(filtration), `${lang} must not reintroduce the erroneous 50 to 65 percent claim`);
+    // The default-fallback warning and the adjusted warning are distinct and truthful.
+    assert.ok(I18n.t(lang, 'error.budgetShareLink').includes('1,500'), `${lang} default warning names the $1,500 default`);
+    assert.ok(I18n.t(lang, 'error.budgetShareLinkAdjusted').includes('{amount}'), `${lang} adjusted warning names the actual amount`);
   }
   // The HTML methods section and print sheet both render the filtration disclosure.
   assert.ok((html.match(/data-i18n="methods\.filtration"/g) || []).length >= 2, 'filtration disclosure appears on screen and in print');
+  // The static HTML fallback copy carries the corrected wording too.
+  assert.ok(!/50 to 65 percent/.test(html), 'static HTML must not carry the erroneous 50 to 65 percent claim');
+  assert.ok(html.includes('at least 50 percent'), 'static HTML states the E1 floor of at least 50 percent');
 });
 
 test('the five-year lifecycle cost card is rendered from the engine cost model', () => {
@@ -629,7 +651,7 @@ test('a share link that changes only the fragment is read back through hashchang
   const start = app.indexOf("window.addEventListener('hashchange'");
   assert.ok(start > 0);
   const handler = app.slice(start, app.indexOf('\n    });', start));
-  assert.ok(handler.includes('Core.decodeScenarioHash(location.hash)'));
+  assert.ok(handler.includes('Core.decodeScenarioHash(location.hash, shareRoomNameFallback)'));
   assert.ok(handler.includes('if (!decoded.scenario && !decoded.lang) return;'));
   assert.ok(handler.includes('if (decoded.scenario) scenario = decoded.scenario;'));
   assert.ok(handler.includes('renderNow({ syncControls: true })'));

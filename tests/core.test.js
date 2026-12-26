@@ -497,15 +497,21 @@ test('MERV filtration factors stay at documented planning values with accurate A
   assert.equal(Core.FILTRATION.merv13.factor, 0.85);
   assert.equal(Core.FILTRATION.none.factor, 0);
   // The source comment must disclose that ASHRAE 52.2 sets no E1/E2 minimum for MERV 8
-  // and that MERV 13's E1 (0.3-1 um) rating is 50-65 percent, not 85.
+  // and state the accurate ASHRAE 52.2-2017 MERV 13 minimums: E1 (0.3-1 um) at least
+  // 50 percent (below 75 percent, or it would rate MERV 14), E2 at least 85 percent
+  // and E3 at least 90 percent. The erroneous "50 to 65 percent" claim must not return.
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'js', 'core.js'), 'utf8');
   const commentStart = src.indexOf('Single-pass PM2.5');
   const commentEnd = src.indexOf('const FILTRATION');
   assert.ok(commentStart > 0 && commentEnd > commentStart, 'FILTRATION comment block exists');
-  const comment = src.slice(commentStart, commentEnd);
+  const comment = src.slice(commentStart, commentEnd).replace(/\s+/g, ' ');
   assert.ok(comment.includes('no E1'), 'discloses no E1 minimum for MERV 8');
   assert.ok(comment.includes('E2'), 'mentions E2 range');
-  assert.ok(/50\s+to\s+65/.test(comment), 'discloses MERV 13 E1 rating is 50-65 percent');
+  assert.ok(comment.includes('52.2-2017'), 'cites the 2017 revision that introduced the E1 floor');
+  assert.ok(comment.includes('at least 50 percent'), 'states the MERV 13 E1 floor of at least 50 percent');
+  assert.ok(comment.includes('at least 85 percent'), 'states the MERV 13 E2 floor of at least 85 percent');
+  assert.ok(comment.includes('at least 90 percent'), 'states the MERV 13 E3 floor of at least 90 percent');
+  assert.ok(!/50\s+to\s+65/.test(comment), 'must not reintroduce the erroneous 50 to 65 percent claim');
   assert.ok(comment.includes('illustrative') || comment.includes('planning assumption'), 'labels factors as planning assumptions');
   assert.ok(!comment.includes('aligned with ASHRAE'), 'must not claim ASHRAE alignment');
 });
@@ -547,34 +553,105 @@ test('rawBudgetValid accepts whole-dollar integers and rejects garbage', () => {
   assert.equal(Core.rawBudgetValid([]), false);
 });
 
+function decodeWithBudget(budget, lang = 'en') {
+  const params = new URLSearchParams();
+  params.set('v', '2');
+  params.set('lang', lang);
+  params.set('scenario', JSON.stringify({ ...Core.defaultScenario(), budget }));
+  return Core.decodeScenarioHash(`#${params.toString()}`);
+}
+
 test('decodeScenarioHash flags a share link whose raw budget was invalid', () => {
   // Valid budget: no warning.
   const good = Core.encodeScenarioHash({ ...Core.defaultScenario(), budget: 5000 }, 'en');
   const goodDecoded = Core.decodeScenarioHash(`#${good}`);
   assert.equal(goodDecoded.budgetWarning, false);
   assert.equal(goodDecoded.scenario.budget, 5000);
-  // Garbage budget string: warning flagged, sanitizer still falls back safely.
-  const badScenario = { ...Core.defaultScenario(), budget: 'abc' };
-  const badParams = new URLSearchParams();
-  badParams.set('v', '2');
-  badParams.set('lang', 'en');
-  badParams.set('scenario', JSON.stringify(badScenario));
-  const badDecoded = Core.decodeScenarioHash(`#${badParams.toString()}`);
-  assert.equal(badDecoded.budgetWarning, true, 'garbage budget triggers warning');
-  assert.equal(badDecoded.scenario.budget, 1500, 'sanitizer still falls back to default');
-  // Decimal budget: also invalid per the whole-dollar rule.
-  const decimalScenario = { ...Core.defaultScenario(), budget: 12.5 };
-  const decimalParams = new URLSearchParams();
-  decimalParams.set('scenario', JSON.stringify(decimalScenario));
-  const decimalDecoded = Core.decodeScenarioHash(`#${decimalParams.toString()}`);
-  assert.equal(decimalDecoded.budgetWarning, true, 'decimal budget triggers warning');
-  // Over-max budget: invalid.
-  const overScenario = { ...Core.defaultScenario(), budget: 100001 };
-  const overParams = new URLSearchParams();
-  overParams.set('scenario', JSON.stringify(overScenario));
-  const overDecoded = Core.decodeScenarioHash(`#${overParams.toString()}`);
-  assert.equal(overDecoded.budgetWarning, true, 'over-max budget triggers warning');
+  // Absent budget: valid, silent default.
+  assert.equal(decodeWithBudget(undefined).budgetWarning, false);
+  assert.equal(decodeWithBudget(null).budgetWarning, false);
+  assert.equal(decodeWithBudget(null).scenario.budget, 1500);
   // No scenario in the hash: no warning.
   assert.equal(Core.decodeScenarioHash('#lang=en').budgetWarning, false);
   assert.equal(Core.decodeScenarioHash('').budgetWarning, false);
+});
+
+test('share-link budget warnings tell the truth about the amount actually shown, in both languages', () => {
+  const I18n = require('../js/i18n.js');
+  const messageFor = (lang, decoded) => {
+    if (!decoded.budgetWarning) return '';
+    return decoded.budgetWarning.kind === 'adjusted'
+      ? I18n.t(lang, 'error.budgetShareLinkAdjusted', { amount: I18n.fmtMoney(lang, decoded.budgetWarning.value) })
+      : I18n.t(lang, 'error.budgetShareLink');
+  };
+  // Non-numeric garbage: the default $1,500 is actually shown, and the warning says so.
+  const garbage = decodeWithBudget('abc');
+  assert.equal(garbage.scenario.budget, 1500);
+  assert.deepEqual(garbage.budgetWarning, { kind: 'default' });
+  // NaN cannot survive JSON, but a "NaN" string is equally unparseable.
+  const nanString = decodeWithBudget('NaN');
+  assert.equal(nanString.scenario.budget, 1500);
+  assert.deepEqual(nanString.budgetWarning, { kind: 'default' });
+  for (const lang of ['en', 'es']) {
+    assert.ok(messageFor(lang, garbage).includes('1,500'), `${lang} default warning names $1,500`);
+    assert.ok(!messageFor(lang, garbage).includes('ajust') && !messageFor(lang, garbage).includes('adjusted'), `${lang} default warning does not claim an adjustment`);
+  }
+  // Negative numeric budget: clamped to $0, and the warning states $0, not the default.
+  const negative = decodeWithBudget(-5);
+  assert.equal(negative.scenario.budget, 0);
+  assert.deepEqual(negative.budgetWarning, { kind: 'adjusted', value: 0 });
+  // Over-max numeric budget: clamped to $100,000, and the warning states that amount.
+  const overMax = decodeWithBudget(99999999);
+  assert.equal(overMax.scenario.budget, 100000);
+  assert.deepEqual(overMax.budgetWarning, { kind: 'adjusted', value: 100000 });
+  // Fractional numeric budget: rounded to $2, and the warning states $2.
+  const fractional = decodeWithBudget(1.5);
+  assert.equal(fractional.scenario.budget, 2);
+  assert.deepEqual(fractional.budgetWarning, { kind: 'adjusted', value: 2 });
+  // Decimal budget: rounded, and the warning states the rounded amount.
+  const decimal = decodeWithBudget(12.5);
+  assert.equal(decimal.scenario.budget, 13);
+  assert.deepEqual(decimal.budgetWarning, { kind: 'adjusted', value: 13 });
+  for (const lang of ['en', 'es']) {
+    const negativeMsg = messageFor(lang, negative);
+    assert.ok(negativeMsg.includes('$0'), `${lang} adjusted warning names $0`);
+    assert.ok(!negativeMsg.includes('1,500'), `${lang} adjusted warning never claims the $1,500 default`);
+    const overMsg = messageFor(lang, overMax);
+    assert.ok(overMsg.includes('100,000'), `${lang} adjusted warning names $100,000`);
+    assert.ok(!overMsg.includes('1,500'), `${lang} over-max warning never claims the default`);
+    const fracMsg = messageFor(lang, fractional);
+    assert.ok(fracMsg.includes('$2'), `${lang} adjusted warning names $2`);
+    assert.ok(!fracMsg.includes('1,500'), `${lang} fractional warning never claims the default`);
+  }
+  // The adjusted message template localizes in both languages.
+  assert.equal(I18n.t('en', 'error.budgetShareLinkAdjusted', { amount: '$0' }), 'The share link budget was adjusted to $0. Enter the intended budget.');
+  assert.equal(I18n.t('es', 'error.budgetShareLinkAdjusted', { amount: '$0' }), 'El presupuesto del enlace compartido se ajustó a $0. Ingrese el presupuesto previsto.');
+});
+
+test('unnamed rooms take the injected localized default name in both languages', () => {
+  const I18n = require('../js/i18n.js');
+  assert.equal(I18n.t('en', 'room.defaultName', { index: 9 }), 'Room 9');
+  assert.equal(I18n.t('es', 'room.defaultName', { index: 9 }), 'Salón 9');
+  // The sanitizer uses the injected fallback for blank or missing names.
+  assert.equal(Core.sanitizeRoom({ type: 'classroom' }, 8, I18n.t('es', 'room.defaultName', { index: 9 })).name, 'Salón 9');
+  assert.equal(Core.sanitizeRoom({ name: '  ', type: 'classroom' }, 8, I18n.t('es', 'room.defaultName', { index: 9 })).name, 'Salón 9');
+  assert.equal(Core.sanitizeRoom({ type: 'classroom' }, 8, I18n.t('en', 'room.defaultName', { index: 9 })).name, 'Room 9');
+  // Without an injection the core default stays the neutral English label.
+  assert.equal(Core.sanitizeRoom({ type: 'classroom' }, 8).name, 'Room 9');
+  // A Spanish share link decoded with the app fallback produces Spanish room names,
+  // while names the link actually carries are preserved untouched.
+  const params = new URLSearchParams();
+  params.set('lang', 'es');
+  params.set('scenario', JSON.stringify({ rooms: [{ type: 'classroom' }, { name: 'Biblioteca', type: 'library' }] }));
+  const fallback = (index, linkLang) => I18n.t(linkLang || 'en', 'room.defaultName', { index: index + 1 });
+  const decoded = Core.decodeScenarioHash(`#${params.toString()}`, fallback);
+  assert.equal(decoded.lang, 'es');
+  assert.equal(decoded.scenario.rooms[0].name, 'Salón 1');
+  assert.equal(decoded.scenario.rooms[1].name, 'Biblioteca');
+  // An English link through the same fallback stays English.
+  const enParams = new URLSearchParams();
+  enParams.set('lang', 'en');
+  enParams.set('scenario', JSON.stringify({ rooms: [{ type: 'classroom' }] }));
+  const enDecoded = Core.decodeScenarioHash(`#${enParams.toString()}`, fallback);
+  assert.equal(enDecoded.scenario.rooms[0].name, 'Room 1');
 });

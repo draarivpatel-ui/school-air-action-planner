@@ -125,3 +125,19 @@ test('the room limit is stated up front and explained in the limit notice', () =
   }
   assert.equal(I18n.t('en', 'rooms.limit'), 'The inventory holds the maximum of 12 rooms. Remove a room before adding another.');
 });
+
+test('default room names and share-link budget warnings localize in both languages', () => {
+  assert.equal(I18n.t('en', 'room.defaultName', { index: 9 }), 'Room 9');
+  assert.equal(I18n.t('es', 'room.defaultName', { index: 9 }), 'Salón 9');
+  assert.equal(I18n.t('en', 'error.budgetShareLinkAdjusted', { amount: '$0' }), 'The share link budget was adjusted to $0. Enter the intended budget.');
+  assert.equal(I18n.t('es', 'error.budgetShareLinkAdjusted', { amount: '$0' }), 'El presupuesto del enlace compartido se ajustó a $0. Ingrese el presupuesto previsto.');
+  // The default-fallback warning keeps naming the default in both languages.
+  assert.ok(I18n.t('en', 'error.budgetShareLink').includes('default $1,500'));
+  assert.ok(I18n.t('es', 'error.budgetShareLink').includes('$1,500'));
+  // The filtration disclosure states the accurate ASHRAE 52.2-2017 MERV 13 minimums.
+  for (const lang of ['en', 'es']) {
+    const filtration = I18n.t(lang, 'methods.filtration');
+    assert.ok(filtration.includes('52.2-2017'), `${lang} cites the 2017 revision`);
+    assert.ok(!/50\s+to\s+65|50\s+al\s+65/.test(filtration), `${lang} must not claim a 50 to 65 percent E1 rating`);
+  }
+});

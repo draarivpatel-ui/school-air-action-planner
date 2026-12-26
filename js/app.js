@@ -17,6 +17,8 @@
   let statusTimer = 0;
   let renderTimer = 0;
   let queuedRenderOptions = null;
+  // False, or the share-link budget warning object from decodeScenarioHash:
+  // { kind: 'default' } or { kind: 'adjusted', value }.
   let shareLinkBudgetWarning = false;
 
   const $ = (id) => document.getElementById(id);
@@ -79,6 +81,17 @@
 
   function flexibleNumber(value) {
     return I18n.fmtFlexibleNumber(lang, value);
+  }
+
+  /* Default names for newly added or unnamed rooms come from the dictionary so Spanish
+     mode never shows hardcoded English. Share links pass their own language through so
+     a link never renders fallback room names in the wrong language. */
+  function defaultRoomName(number, sharedLang) {
+    return I18n.t(sharedLang || lang, 'room.defaultName', { index: number });
+  }
+
+  function shareRoomNameFallback(index, sharedLang) {
+    return defaultRoomName(index + 1, sharedLang);
   }
 
   function applyStaticI18n() {
@@ -740,10 +753,15 @@
       $('pm-number').setAttribute('aria-describedby', 'pm-error');
       $('pm-slider').setAttribute('aria-describedby', 'pm-error');
     }
-    const budgetWarning = shareLinkBudgetWarning && budgetOk;
+    const budgetWarning = budgetOk ? shareLinkBudgetWarning : false;
     $('budget-error').hidden = budgetOk && !budgetWarning;
-    if (budgetWarning) $('budget-error').textContent = t('error.budgetShareLink');
-    else $('budget-error').textContent = t('error.budget');
+    if (budgetWarning) {
+      $('budget-error').textContent = budgetWarning.kind === 'adjusted'
+        ? t('error.budgetShareLinkAdjusted', { amount: money(budgetWarning.value) })
+        : t('error.budgetShareLink');
+    } else {
+      $('budget-error').textContent = t('error.budget');
+    }
     $('budget-input').setAttribute('aria-invalid', budgetOk && !budgetWarning ? 'false' : 'true');
     if (budgetOk && !budgetWarning) $('budget-input').removeAttribute('aria-describedby');
     else $('budget-input').setAttribute('aria-describedby', 'budget-error');
@@ -881,7 +899,7 @@
       }
       const preset = Core.ROOM_TYPES.classroom;
       scenario.rooms.push({
-        name: `Room ${scenario.rooms.length + 1}`,
+        name: defaultRoomName(scenario.rooms.length + 1),
         type: 'classroom',
         areaSqFt: preset.areaSqFt,
         ceilingFt: preset.ceilingFt,
@@ -902,7 +920,7 @@
       if (field === 'name') {
         const row = el.closest('tr');
         const remove = row ? row.querySelector('[data-remove-index]') : null;
-        if (remove) remove.setAttribute('aria-label', t('aria.removeRoom', { room: el.value.trim() || `Room ${index + 1}` }));
+        if (remove) remove.setAttribute('aria-label', t('aria.removeRoom', { room: el.value.trim() || defaultRoomName(index + 1) }));
       }
       syncPresetControls();
       scheduleRenderAll({ syncControls: false });
@@ -919,7 +937,7 @@
         return;
       }
       if (el.type !== 'number') return;
-      const clean = Core.sanitizeRoom(scenario.rooms[index], index);
+      const clean = Core.sanitizeRoom(scenario.rooms[index], index, defaultRoomName(index + 1));
       if (Object.prototype.hasOwnProperty.call(clean, field)) {
         scenario.rooms[index][field] = clean[field];
         el.value = String(clean[field]);
@@ -945,10 +963,10 @@
     window.addEventListener('hashchange', () => {
       // A share link pasted into a tab that already shows the app changes only the
       // fragment, so it is read back here instead of waiting for a reload.
-      const decoded = Core.decodeScenarioHash(location.hash);
+      const decoded = Core.decodeScenarioHash(location.hash, shareRoomNameFallback);
       if (!decoded.scenario && !decoded.lang) return;
       if (decoded.lang) lang = decoded.lang;
-      shareLinkBudgetWarning = decoded.budgetWarning === true;
+      shareLinkBudgetWarning = decoded.budgetWarning || false;
       if (decoded.scenario) scenario = decoded.scenario;
       roomRowsKey = '';
       renderNow({ syncControls: true });
@@ -962,9 +980,9 @@
   }
 
   function loadInitialState() {
-    const decoded = Core.decodeScenarioHash(location.hash);
+    const decoded = Core.decodeScenarioHash(location.hash, shareRoomNameFallback);
     if (decoded.lang) lang = decoded.lang;
-    if (decoded.budgetWarning) shareLinkBudgetWarning = true;
+    if (decoded.budgetWarning) shareLinkBudgetWarning = decoded.budgetWarning;
     if (decoded.scenario) {
       scenario = decoded.scenario;
       return;
@@ -974,7 +992,7 @@
       if (raw) {
         const parsed = JSON.parse(raw);
         if (!decoded.lang && parsed && parsed.lang) lang = I18n.normalizeLang(parsed.lang);
-        if (parsed && parsed.scenario) scenario = Core.sanitizeScenario(parsed.scenario);
+        if (parsed && parsed.scenario) scenario = Core.sanitizeScenario(parsed.scenario, shareRoomNameFallback);
       }
     } catch {
       scenario = Core.defaultScenario();

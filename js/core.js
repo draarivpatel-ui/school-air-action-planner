@@ -46,11 +46,14 @@
      ratings: ASHRAE 52.2 specifies no E1 (0.3-1 um) or E2 (1-3 um) minimum for MERV 8
      (its only requirement is E3, 3-10 um, at 70 percent or higher), so the 0.20 MERV 8
      factor is a coarse-filter planning assumption rather than a standards-derived
-     value. The 0.85 MERV 13 factor matches that filter's E2 (1-3 um) rating of 85
-     percent; its E1 (0.3-1 um, the wildfire-smoke fine fraction) rating is only 50 to
-     65 percent, so 0.85 is an upper-bound planning value for the 1-3 um range rather
-     than a fine-particle guarantee. The upgrade factor replaces the existing MERV 8
-     factor when a room is upgraded, so it is also 0.85 and never exceeds 1. */
+     value. ASHRAE 52.2-2017 requires MERV 13 to capture at least 50 percent of E1
+     (0.3-1 um, the wildfire-smoke fine fraction) particles on average (below 75
+     percent, or it would rate MERV 14), at least 85 percent of E2 (1-3 um)
+     and at least 90 percent of E3 (3-10 um). The 0.85 MERV 13 factor matches
+     that filter's E2 floor, so 0.85 is an upper-bound planning value for the
+     1-3 um range rather than a fine-particle guarantee. The upgrade factor
+     replaces the existing MERV 8 factor when a room is upgraded, so it is also
+     0.85 and never exceeds 1. */
   const FILTRATION = Object.freeze({
     none: Object.freeze({ factor: 0 }),
     merv8: Object.freeze({ factor: 0.20, upgradeFactor: 0.85 }),
@@ -165,13 +168,16 @@
     return (trimmed || fallback).slice(0, maxLength);
   }
 
-  function sanitizeRoom(raw, index) {
+  /* The core stays language-neutral: callers that render UI (the app) inject a
+     localized default room name through nameFallback, and the neutral English label
+     remains the default for headless callers. */
+  function sanitizeRoom(raw, index, nameFallback) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const type = Object.prototype.hasOwnProperty.call(ROOM_TYPES, src.type) ? src.type : 'classroom';
     const preset = ROOM_TYPES[type];
     const filtration = Object.prototype.hasOwnProperty.call(FILTRATION, src.filtration) ? src.filtration : 'merv8';
     return {
-      name: cleanText(src.name, `Room ${index + 1}`, 70),
+      name: cleanText(src.name, nameFallback || `Room ${index + 1}`, 70),
       type,
       areaSqFt: clampInteger(src.areaSqFt, ROOM_LIMITS.areaSqFt.min, ROOM_LIMITS.areaSqFt.max, preset.areaSqFt),
       ceilingFt: round1(clampNumber(src.ceilingFt, ROOM_LIMITS.ceilingFt.min, ROOM_LIMITS.ceilingFt.max, preset.ceilingFt)),
@@ -194,10 +200,11 @@
     return Number.isInteger(value) && value >= 0 && value <= MAX_BUDGET;
   }
 
-  function sanitizeScenario(raw) {
+  function sanitizeScenario(raw, roomNameFallback) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const fallback = defaultScenario();
-    let rooms = Array.isArray(src.rooms) ? src.rooms.slice(0, MAX_ROOMS).map((room, i) => sanitizeRoom(room, i)) : fallback.rooms;
+    const nameAt = typeof roomNameFallback === 'function' ? roomNameFallback : null;
+    let rooms = Array.isArray(src.rooms) ? src.rooms.slice(0, MAX_ROOMS).map((room, i) => sanitizeRoom(room, i, nameAt ? nameAt(i) : undefined)) : fallback.rooms;
     if (rooms.length === 0) rooms = fallback.rooms;
     const costCase = COST_CASES.includes(src.costCase) ? src.costCase : 'mid';
     return {
@@ -728,7 +735,7 @@
     return params.toString();
   }
 
-  function decodeScenarioHash(hash) {
+  function decodeScenarioHash(hash, roomNameFallback) {
     const raw = typeof hash === 'string' ? hash.replace(/^#/, '').slice(0, 12000) : '';
     let params;
     try {
@@ -739,11 +746,27 @@
     const lang = params.get('lang') === 'es' ? 'es' : (params.get('lang') === 'en' ? 'en' : null);
     const encoded = params.get('scenario');
     if (!encoded) return { lang, scenario: null, hasState: raw.length > 0, budgetWarning: false };
+    /* Localized default room names come from the caller; the link's own language is
+       passed to the fallback so a Spanish link never shows English fallback names. */
+    const nameAt = typeof roomNameFallback === 'function' ? (index) => roomNameFallback(index, lang) : null;
     try {
       if (encoded.length > 10000) throw new Error('too long');
       const parsed = JSON.parse(encoded);
-      const budgetWarning = !rawBudgetValid(parsed && typeof parsed === 'object' ? parsed.budget : undefined);
-      return { lang, scenario: sanitizeScenario(parsed), hasState: true, budgetWarning };
+      /* The warning must tell the truth about what the sanitizer does with the raw
+         budget. A budget that is not a finite number at all is dropped here so the
+         default actually applies (kind 'default'); a numeric budget that is out of
+         range or fractional is clamped or rounded by the sanitizer, and the warning
+         carries the adjusted amount the user will actually see (kind 'adjusted'). */
+      let budgetWarning = false;
+      if (parsed && typeof parsed === 'object' && !rawBudgetValid(parsed.budget)) {
+        if (Number.isFinite(finiteNumber(parsed.budget, NaN))) {
+          budgetWarning = { kind: 'adjusted', value: clampInteger(parsed.budget, 0, MAX_BUDGET, defaultScenario().budget) };
+        } else {
+          delete parsed.budget;
+          budgetWarning = { kind: 'default' };
+        }
+      }
+      return { lang, scenario: sanitizeScenario(parsed, nameAt), hasState: true, budgetWarning };
     } catch {
       return { lang, scenario: null, hasState: true, budgetWarning: false };
     }
