@@ -28,6 +28,10 @@
   --hazard-bg: #5a1d22;
   --hazard-edge: #3a0f13;
   --hazard-ink: #fff6ef;
+  /* Chart bar segment colors (WCAG 1.4.11: >= 3:1 against --card in both themes). */
+  --bar-merv: #346c78;
+  --bar-hepa: #986b26;
+  --bar-box: #6d7540;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --radius: 12px;
@@ -55,12 +59,15 @@
     --usg-bg: #3d2a1a;
     --usg-edge: #d08a4a;
     --unhealthy-bg: #3d1f1c;
-    --unhealthy-edge: #d07a70;
+    --unhealthy-edge: #d98d82;
     --very-bg: #2e2238;
     --very-edge: #b08ac8;
     --hazard-bg: #3d1418;
     --hazard-edge: #c86a70;
     --hazard-ink: #f0e8e0;
+    --bar-merv: #5499ab;
+    --bar-hepa: #c89b4a;
+    --bar-box: #9aa85e;
   }
 }
 
@@ -250,9 +257,9 @@ tbody tr:last-child td { border-bottom: 0; }
 .bar-value { fill: var(--muted); font-size: 12px; font-family: var(--sans); }
 .bar-cost { fill: var(--ink); font-weight: 750; }
 .bar-action { font-size: 11px; }
-.bar-merv { fill: #346c78; }
-.bar-hepa { fill: #986b26; }
-.bar-box { fill: #6d7540; }
+.bar-merv { fill: var(--bar-merv); }
+.bar-hepa { fill: var(--bar-hepa); }
+.bar-box { fill: var(--bar-box); }
 .bar-zero { fill: var(--rule); }
 .chart-axis { stroke: var(--rule-strong); stroke-width: 1; }
 
@@ -311,21 +318,21 @@ tbody tr:last-child td { border-bottom: 0; }
     --accent: #111111;
     --sel: #eeeeee;
   }
-  body { background: #fff; font-size: 9.2pt; line-height: 1.32; }
+  body { background: #fff; font-size: 9pt; line-height: 1.25; }
   .app { display: none !important; }
   .sheet { display: block; color: #111; font-family: var(--sans); }
   .sheet[data-invalid="true"] { display: none !important; }
-  .sheet-head { display: flex; justify-content: space-between; align-items: start; gap: 18px; padding-bottom: 7px; border-bottom: 2px solid #111; margin-bottom: 8px; }
-  .sheet h1 { font-family: var(--serif); font-size: 19pt; line-height: 1.08; margin: 0; }
-  .sheet h2 { font-family: var(--sans); font-size: 10pt; line-height: 1.2; margin: 7px 0 3px; text-transform: uppercase; letter-spacing: 0.03em; }
-  .sheet p { margin: 2.5px 0; }
+  .sheet-head { display: flex; justify-content: space-between; align-items: start; gap: 18px; padding-bottom: 5px; border-bottom: 2px solid #111; margin-bottom: 6px; }
+  .sheet h1 { font-family: var(--serif); font-size: 17pt; line-height: 1.05; margin: 0; }
+  .sheet h2 { font-family: var(--sans); font-size: 9.5pt; line-height: 1.15; margin: 5px 0 2px; text-transform: uppercase; letter-spacing: 0.03em; }
+  .sheet p { margin: 2px 0; }
   .sheet-head > p { flex: 0 0 2.15in; font-size: 8.5pt; color: #333; text-align: right; }
-  .sheet section { margin-top: 6px; break-inside: avoid; }
+  .sheet section { margin-top: 4px; break-inside: avoid; }
   /* Fixed proportions keep the columns stable whatever a room name or funded action
      contains, so a long name wraps inside its cell instead of widening the table past
      the page. */
-  .sheet-table { width: 100%; border-collapse: collapse; margin-top: 3px; font-size: 8.2pt; table-layout: fixed; }
-  .sheet-table th, .sheet-table td { padding: 3px; border-bottom: 0.6pt solid #888; vertical-align: top; overflow-wrap: anywhere; }
+  .sheet-table { width: 100%; border-collapse: collapse; margin-top: 3px; font-size: 9pt; line-height: 1.18; table-layout: fixed; }
+  .sheet-table th, .sheet-table td { padding: 2px 3px; border-bottom: 0.6pt solid #888; vertical-align: top; overflow-wrap: anywhere; }
   /* Print headers take the table's own text size: the screen header size is wider than
      these fixed columns and would spill or break a word mid-way. */
   .sheet-table th { background: #eee; text-align: left; font-size: 1em; white-space: normal; }
@@ -336,20 +343,23 @@ tbody tr:last-child td { border-bottom: 0; }
   .sheet-table th:nth-child(5) { width: 18%; }
   .sheet-table td:nth-child(1), .sheet-table td:nth-child(4), .sheet-table td:nth-child(5), .sheet-table th:nth-child(1), .sheet-table th:nth-child(4), .sheet-table th:nth-child(5) { text-align: right; }
   .sheet-columns { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
+  .sheet[data-plan="compact"] .sheet-columns { gap: 8px; }
   .sheet ul { margin: 2px 0 0; padding-left: 1.1rem; }
   .sheet li { margin: 2px 0; }
-  .sheet footer { margin-top: 7px; padding-top: 5px; border-top: 1pt solid #111; font-size: 8.2pt; display: flex; justify-content: space-between; gap: 14px; break-inside: avoid; }
+  .sheet footer { margin-top: 7px; padding-top: 5px; border-top: 1pt solid #111; font-size: 9pt; display: flex; justify-content: space-between; gap: 14px; break-inside: avoid; }
 
   /* Compact sheet for a plan that funds more than four rooms, so twelve rooms still
-     print on one page with the method, the boundaries and the footer. */
-  .sheet[data-plan="compact"] { font-size: 8.5pt; line-height: 1.22; }
-  .sheet[data-plan="compact"] .sheet-head { padding-bottom: 5px; margin-bottom: 6px; }
-  .sheet[data-plan="compact"] h1 { font-size: 16pt; }
-  .sheet[data-plan="compact"] h2 { margin: 5px 0 2px; }
-  .sheet[data-plan="compact"] p { margin: 1.5px 0; }
-  .sheet[data-plan="compact"] section { margin-top: 4px; }
-  .sheet[data-plan="compact"] .sheet-table { font-size: 7.5pt; line-height: 1.16; }
-  .sheet[data-plan="compact"] .sheet-table th, .sheet[data-plan="compact"] .sheet-table td { padding: 2px 3px; }
-  .sheet[data-plan="compact"] li { margin: 1px 0; }
-  .sheet[data-plan="compact"] footer { margin-top: 5px; padding-top: 4px; font-size: 7.6pt; }
+     print on one page with the method, the boundaries and the footer. Table text stays
+     at or above 9pt for legibility; tighter leading, padding and margins compensate. */
+  .sheet[data-plan="compact"] { font-size: 7.8pt; line-height: 1.08; }
+  .sheet[data-plan="compact"] .sheet-head { padding-bottom: 3px; margin-bottom: 3px; }
+  .sheet[data-plan="compact"] h1 { font-size: 13pt; }
+  .sheet[data-plan="compact"] h2 { margin: 2px 0 0; font-size: 9pt; }
+  .sheet[data-plan="compact"] p { margin: 0.5px 0; }
+  .sheet[data-plan="compact"] section { margin-top: 2px; }
+  .sheet[data-plan="compact"] .sheet-table { font-size: 9pt; line-height: 1.02; margin-top: 1px; }
+  .sheet[data-plan="compact"] .sheet-table th, .sheet[data-plan="compact"] .sheet-table td { padding: 0.5px 1px; }
+  .sheet[data-plan="compact"] ul { margin: 1px 0 0; padding-left: 0.9rem; }
+  .sheet[data-plan="compact"] li { margin: 0; }
+  .sheet[data-plan="compact"] footer { margin-top: 3px; padding-top: 2px; font-size: 8pt; }
 }

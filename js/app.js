@@ -17,6 +17,7 @@
   let statusTimer = 0;
   let renderTimer = 0;
   let queuedRenderOptions = null;
+  let shareLinkBudgetWarning = false;
 
   const $ = (id) => document.getElementById(id);
 
@@ -739,9 +740,12 @@
       $('pm-number').setAttribute('aria-describedby', 'pm-error');
       $('pm-slider').setAttribute('aria-describedby', 'pm-error');
     }
-    $('budget-error').hidden = budgetOk;
-    $('budget-input').setAttribute('aria-invalid', budgetOk ? 'false' : 'true');
-    if (budgetOk) $('budget-input').removeAttribute('aria-describedby');
+    const budgetWarning = shareLinkBudgetWarning && budgetOk;
+    $('budget-error').hidden = budgetOk && !budgetWarning;
+    if (budgetWarning) $('budget-error').textContent = t('error.budgetShareLink');
+    else $('budget-error').textContent = t('error.budget');
+    $('budget-input').setAttribute('aria-invalid', budgetOk && !budgetWarning ? 'false' : 'true');
+    if (budgetOk && !budgetWarning) $('budget-input').removeAttribute('aria-describedby');
     else $('budget-input').setAttribute('aria-describedby', 'budget-error');
   }
 
@@ -847,6 +851,7 @@
       scheduleRenderAll({ syncControls: false });
     });
     $('budget-input').addEventListener('input', (event) => {
+      shareLinkBudgetWarning = false;
       scenario.budget = event.target.value;
       syncPresetControls();
       scheduleRenderAll({ syncControls: false });
@@ -943,6 +948,7 @@
       const decoded = Core.decodeScenarioHash(location.hash);
       if (!decoded.scenario && !decoded.lang) return;
       if (decoded.lang) lang = decoded.lang;
+      shareLinkBudgetWarning = decoded.budgetWarning === true;
       if (decoded.scenario) scenario = decoded.scenario;
       roomRowsKey = '';
       renderNow({ syncControls: true });
@@ -958,6 +964,7 @@
   function loadInitialState() {
     const decoded = Core.decodeScenarioHash(location.hash);
     if (decoded.lang) lang = decoded.lang;
+    if (decoded.budgetWarning) shareLinkBudgetWarning = true;
     if (decoded.scenario) {
       scenario = decoded.scenario;
       return;

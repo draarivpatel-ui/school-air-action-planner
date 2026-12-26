@@ -489,3 +489,92 @@ test('the room inventory limit is twelve and a longer shared scenario is cut to 
   assert.equal(plan.scenario.rooms.length, 12);
   assert.equal(plan.summary.rows.length, 12);
 });
+
+test('MERV filtration factors stay at documented planning values with accurate ASHRAE 52.2 disclosure', () => {
+  // The numbers are illustrative planning assumptions, not ASHRAE 52.2 ratings.
+  assert.equal(Core.FILTRATION.merv8.factor, 0.20);
+  assert.equal(Core.FILTRATION.merv8.upgradeFactor, 0.85);
+  assert.equal(Core.FILTRATION.merv13.factor, 0.85);
+  assert.equal(Core.FILTRATION.none.factor, 0);
+  // The source comment must disclose that ASHRAE 52.2 sets no E1/E2 minimum for MERV 8
+  // and that MERV 13's E1 (0.3-1 um) rating is 50-65 percent, not 85.
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'js', 'core.js'), 'utf8');
+  const commentStart = src.indexOf('Single-pass PM2.5');
+  const commentEnd = src.indexOf('const FILTRATION');
+  assert.ok(commentStart > 0 && commentEnd > commentStart, 'FILTRATION comment block exists');
+  const comment = src.slice(commentStart, commentEnd);
+  assert.ok(comment.includes('no E1'), 'discloses no E1 minimum for MERV 8');
+  assert.ok(comment.includes('E2'), 'mentions E2 range');
+  assert.ok(/50\s+to\s+65/.test(comment), 'discloses MERV 13 E1 rating is 50-65 percent');
+  assert.ok(comment.includes('illustrative') || comment.includes('planning assumption'), 'labels factors as planning assumptions');
+  assert.ok(!comment.includes('aligned with ASHRAE'), 'must not claim ASHRAE alignment');
+});
+
+test('mechanicalAch models filtered recirculation only and returns zero for no filtration', () => {
+  const scenario = Core.defaultScenario();
+  const classroom = scenario.rooms[0];
+  // Filtered recirculation = systemAch * filter factor, never above the system rate.
+  assert.ok(Math.abs(Core.mechanicalAch(classroom, false) - 1.1 * 0.20) < 1e-12);
+  assert.ok(Math.abs(Core.mechanicalAch(classroom, true) - 1.1 * 0.85) < 1e-12);
+  // A room with no mechanical filtration gets zero recirculation credit, matching its label.
+  const noFilt = { ...classroom, filtration: 'none' };
+  assert.equal(Core.mechanicalAch(noFilt, false), 0);
+  assert.equal(Core.mechanicalAch(noFilt, true), 0);
+  // The source comment must state this models recirculation, not outdoor-air intake.
+  const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'js', 'core.js'), 'utf8');
+  const fnStart = src.indexOf('Filtered recirculation clean-air changes');
+  assert.ok(fnStart > 0, 'mechanicalAch comment exists');
+  const fnComment = src.slice(fnStart, src.indexOf('function mechanicalAch'));
+  assert.ok(fnComment.includes('recirculation'), 'states recirculation model');
+  assert.ok(fnComment.includes('outdoor'), 'clarifies outdoor air is separate');
+});
+
+test('rawBudgetValid accepts whole-dollar integers and rejects garbage', () => {
+  assert.equal(Core.rawBudgetValid(undefined), true, 'absent is valid (falls back to default)');
+  assert.equal(Core.rawBudgetValid(null), true, 'null is valid (falls back to default)');
+  assert.equal(Core.rawBudgetValid(1500), true);
+  assert.equal(Core.rawBudgetValid('1500'), true);
+  assert.equal(Core.rawBudgetValid('0'), true);
+  assert.equal(Core.rawBudgetValid('100000'), true);
+  assert.equal(Core.rawBudgetValid('abc'), false);
+  assert.equal(Core.rawBudgetValid('12.5'), false);
+  assert.equal(Core.rawBudgetValid('-5'), false);
+  assert.equal(Core.rawBudgetValid('100001'), false);
+  assert.equal(Core.rawBudgetValid(''), false);
+  assert.equal(Core.rawBudgetValid(' 1500 '), true, 'trims whitespace');
+  assert.equal(Core.rawBudgetValid(true), false);
+  assert.equal(Core.rawBudgetValid({}), false);
+  assert.equal(Core.rawBudgetValid([]), false);
+});
+
+test('decodeScenarioHash flags a share link whose raw budget was invalid', () => {
+  // Valid budget: no warning.
+  const good = Core.encodeScenarioHash({ ...Core.defaultScenario(), budget: 5000 }, 'en');
+  const goodDecoded = Core.decodeScenarioHash(`#${good}`);
+  assert.equal(goodDecoded.budgetWarning, false);
+  assert.equal(goodDecoded.scenario.budget, 5000);
+  // Garbage budget string: warning flagged, sanitizer still falls back safely.
+  const badScenario = { ...Core.defaultScenario(), budget: 'abc' };
+  const badParams = new URLSearchParams();
+  badParams.set('v', '2');
+  badParams.set('lang', 'en');
+  badParams.set('scenario', JSON.stringify(badScenario));
+  const badDecoded = Core.decodeScenarioHash(`#${badParams.toString()}`);
+  assert.equal(badDecoded.budgetWarning, true, 'garbage budget triggers warning');
+  assert.equal(badDecoded.scenario.budget, 1500, 'sanitizer still falls back to default');
+  // Decimal budget: also invalid per the whole-dollar rule.
+  const decimalScenario = { ...Core.defaultScenario(), budget: 12.5 };
+  const decimalParams = new URLSearchParams();
+  decimalParams.set('scenario', JSON.stringify(decimalScenario));
+  const decimalDecoded = Core.decodeScenarioHash(`#${decimalParams.toString()}`);
+  assert.equal(decimalDecoded.budgetWarning, true, 'decimal budget triggers warning');
+  // Over-max budget: invalid.
+  const overScenario = { ...Core.defaultScenario(), budget: 100001 };
+  const overParams = new URLSearchParams();
+  overParams.set('scenario', JSON.stringify(overScenario));
+  const overDecoded = Core.decodeScenarioHash(`#${overParams.toString()}`);
+  assert.equal(overDecoded.budgetWarning, true, 'over-max budget triggers warning');
+  // No scenario in the hash: no warning.
+  assert.equal(Core.decodeScenarioHash('#lang=en').budgetWarning, false);
+  assert.equal(Core.decodeScenarioHash('').budgetWarning, false);
+});

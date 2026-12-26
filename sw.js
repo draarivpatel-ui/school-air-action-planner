@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'school-air-action-planner-';
-const CACHE_NAME = 'school-air-action-planner-v2026-12-21';
+const CACHE_NAME = 'school-air-action-planner-v2026-12-26';
 const ASSETS = [
   './',
   'index.html',
@@ -29,35 +29,33 @@ self.addEventListener('activate', (event) => {
   })());
 });
 
-function cacheKey(request) {
-  const url = new URL(request.url);
-  url.search = '';
-  url.hash = '';
-  return url.href;
-}
-
-async function networkFirst(request) {
-  const key = cacheKey(request);
-  try {
-    const response = await fetch(request);
-    if (response && response.ok) {
-      try {
-        const cache = await caches.open(CACHE_NAME);
-        await cache.put(key, response.clone());
-      } catch {
-      }
-    }
-    return response;
-  } catch (error) {
-    const cached = await caches.match(key, { ignoreSearch: true });
-    if (cached) return cached;
-    throw error;
-  }
-}
-
+/* Navigation-only offline fallback. Only page navigations (event.request.mode ===
+   'navigate') are served network-first with a cache fallback, using ignoreSearch so a
+   navigation with any query string still resolves to the precached shell. All other
+   same-origin GETs (scripts, styles) are served from the precache when present and
+   otherwise fetched from the network without being written to the cache, so arbitrary
+   same-origin responses are never cached forever. */
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
-  event.respondWith(networkFirst(event.request));
+
+  if (event.request.mode === 'navigate') {
+    event.respondWith((async () => {
+      try {
+        return await fetch(event.request);
+      } catch (error) {
+        const cached = await caches.match('index.html', { ignoreSearch: true });
+        if (cached) return cached;
+        throw error;
+      }
+    })());
+    return;
+  }
+
+  event.respondWith((async () => {
+    const cached = await caches.match(event.request, { ignoreSearch: false });
+    if (cached) return cached;
+    return fetch(event.request);
+  })());
 });

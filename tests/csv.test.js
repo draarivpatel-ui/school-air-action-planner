@@ -136,3 +136,35 @@ test('invalid input produces an empty CSV rather than a false allocation export'
   scenario.outdoorPm25 = 'not-a-number';
   assert.equal(Core.buildPlanCsv(Core.planCampus(scenario)), '');
 });
+
+test('CSV escaping preserves strict finite numbers including negatives without apostrophe prefix', () => {
+  // Strict finite numbers matching /^-?\d+(\.\d+)?$/ are safe and stay unprefixed.
+  assert.equal(Core.csvEscapeCell('-5'), '-5');
+  assert.equal(Core.csvEscapeCell('-2.5'), '-2.5');
+  assert.equal(Core.csvEscapeCell('0'), '0');
+  assert.equal(Core.csvEscapeCell('42'), '42');
+  assert.equal(Core.csvEscapeCell('3.14'), '3.14');
+  assert.equal(Core.csvEscapeCell(-5), '-5');
+  assert.equal(Core.csvEscapeCell(0), '0');
+  assert.equal(Core.csvEscapeCell(2.5), '2.5');
+  assert.equal(Core.csvEscapeCell(-0.001), '-0.001');
+});
+
+test('CSV escaping still neutralizes formula strings while preserving strict numbers', () => {
+  // Formula strings are apostrophe-prefixed even though they may start with - or +.
+  assert.equal(Core.csvEscapeCell('-2+3'), "'-2+3");
+  assert.equal(Core.csvEscapeCell('+1+1'), "'+1+1");
+  assert.equal(Core.csvEscapeCell('=cmd'), "'=cmd");
+  assert.equal(Core.csvEscapeCell('@SUM(A1:A2)'), "'@SUM(A1:A2)");
+  assert.equal(Core.csvEscapeCell('=2+2'), "'=2+2");
+  // Leading tab and carriage return are formula-trigger characters per OWASP.
+  assert.equal(Core.csvEscapeCell('\tcmd'), "'\tcmd");
+  // A leading CR is apostrophe-prefixed and also CSV-quoted because CR forces quoting.
+  assert.equal(Core.csvEscapeCell('\rcmd'), '"\'\rcmd"');
+  assert.equal(Core.csvEscapeCell('\t=cmd'), "'\t=cmd");
+  // A bare minus or plus (not a strict finite number) is still neutralized.
+  assert.equal(Core.csvEscapeCell('-'), "'-");
+  assert.equal(Core.csvEscapeCell('+'), "'+");
+  // Whitespace followed by a formula character is still neutralized.
+  assert.equal(Core.csvEscapeCell(' =2+2'), "' =2+2");
+});

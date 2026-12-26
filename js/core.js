@@ -41,11 +41,16 @@
     occupiedHours: Object.freeze({ min: 0, max: 12 }),
   });
 
-  /* Single-pass PM2.5 / wildfire-smoke filtration efficiencies aligned with ASHRAE 52.2
-     reporting. Every factor is a fraction in (0, 1]: MERV 8 or unknown captures about
-     20 percent of fine particles in one pass, and a MERV 13 filter captures about 85
-     percent. The upgrade factor replaces the existing MERV 8 factor when a room is
-     upgraded, so it is also 0.85 and never exceeds 1. */
+  /* Single-pass PM2.5 / wildfire-smoke filtration planning factors. Every factor is a
+     fraction in (0, 1]. These are illustrative screening assumptions, not ASHRAE 52.2
+     ratings: ASHRAE 52.2 specifies no E1 (0.3-1 um) or E2 (1-3 um) minimum for MERV 8
+     (its only requirement is E3, 3-10 um, at 70 percent or higher), so the 0.20 MERV 8
+     factor is a coarse-filter planning assumption rather than a standards-derived
+     value. The 0.85 MERV 13 factor matches that filter's E2 (1-3 um) rating of 85
+     percent; its E1 (0.3-1 um, the wildfire-smoke fine fraction) rating is only 50 to
+     65 percent, so 0.85 is an upper-bound planning value for the 1-3 um range rather
+     than a fine-particle guarantee. The upgrade factor replaces the existing MERV 8
+     factor when a room is upgraded, so it is also 0.85 and never exceeds 1. */
   const FILTRATION = Object.freeze({
     none: Object.freeze({ factor: 0 }),
     merv8: Object.freeze({ factor: 0.20, upgradeFactor: 0.85 }),
@@ -176,6 +181,19 @@
     };
   }
 
+  /* Validates a raw budget value exactly as the UI input does: a whole-dollar integer
+     from 0 to MAX_BUDGET. An absent value (null/undefined) is considered valid because
+     the sanitizer falls back to the default. Used to detect share links or stored
+     payloads whose budget was garbage before sanitizeScenario silently clamps it. */
+  function rawBudgetValid(raw) {
+    if (raw === null || raw === undefined) return true;
+    if (typeof raw === 'boolean' || typeof raw === 'object') return false;
+    const text = String(raw).trim();
+    if (!/^\d+$/.test(text)) return false;
+    const value = Number(text);
+    return Number.isInteger(value) && value >= 0 && value <= MAX_BUDGET;
+  }
+
   function sanitizeScenario(raw) {
     const src = raw && typeof raw === 'object' ? raw : {};
     const fallback = defaultScenario();
@@ -195,6 +213,14 @@
     return room.areaSqFt * room.ceilingFt;
   }
 
+  /* Filtered recirculation clean-air changes: the room-type system air-change rate
+     multiplied by the single-pass filter factor. This models only the recirculated
+     portion of system airflow that passes through the filter once; it does not model
+     outdoor-air intake dilution, which is handled separately as a particle source via
+     the room-type outdoorAch in steadyStateIndoor. A room marked filtration 'none'
+     returns 0 because it has no filtered recirculation credit, which is consistent
+     with its label: the system neither removes particles nor adds outdoor air through
+     this term. */
   function mechanicalAch(room, upgraded) {
     if (room.filtration === 'none') return 0;
     const spec = FILTRATION[room.filtration];
@@ -625,7 +651,12 @@
   function csvEscapeCell(value) {
     let text = value === null || value === undefined ? '' : String(value);
     text = text.replace(/\u0000/g, '');
-    if (/^[\s]*[=+\-@]/.test(text)) text = `'${text}`;
+    // Strict finite numbers (including negatives like -5 or -2.5) are safe spreadsheet
+    // values and must stay unprefixed. Formula strings (=cmd, @SUM, -2+3, +1+1) and
+    // cells led by a tab or carriage return are neutralized with an apostrophe per
+    // OWASP CSV-injection guidance.
+    const isStrictFiniteNumber = /^-?\d+(\.\d+)?$/.test(text);
+    if (!isStrictFiniteNumber && (/^[=+\-@\t\r]/.test(text) || /^\s+[=+\-@]/.test(text))) text = `'${text}`;
     if (/[",\r\n]/.test(text) || /^\s|\s$/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
     return text;
   }
@@ -703,17 +734,18 @@
     try {
       params = new URLSearchParams(raw);
     } catch {
-      return { lang: null, scenario: null, hasState: false };
+      return { lang: null, scenario: null, hasState: false, budgetWarning: false };
     }
     const lang = params.get('lang') === 'es' ? 'es' : (params.get('lang') === 'en' ? 'en' : null);
     const encoded = params.get('scenario');
-    if (!encoded) return { lang, scenario: null, hasState: raw.length > 0 };
+    if (!encoded) return { lang, scenario: null, hasState: raw.length > 0, budgetWarning: false };
     try {
       if (encoded.length > 10000) throw new Error('too long');
       const parsed = JSON.parse(encoded);
-      return { lang, scenario: sanitizeScenario(parsed), hasState: true };
+      const budgetWarning = !rawBudgetValid(parsed && typeof parsed === 'object' ? parsed.budget : undefined);
+      return { lang, scenario: sanitizeScenario(parsed), hasState: true, budgetWarning };
     } catch {
-      return { lang, scenario: null, hasState: true };
+      return { lang, scenario: null, hasState: true, budgetWarning: false };
     }
   }
 
@@ -739,6 +771,7 @@
     defaultScenario,
     sanitizeRoom,
     sanitizeScenario,
+    rawBudgetValid,
     volumeFt3,
     mechanicalAch,
     portableAch,

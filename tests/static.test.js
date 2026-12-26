@@ -98,12 +98,15 @@ test('service worker precaches with cache reload requests', () => {
   assert.ok(sw.includes('cache.addAll'));
 });
 
-test('service worker refreshes online, falls back offline and only deletes its own cache family', () => {
-  assert.ok(sw.includes('async function networkFirst(request)'));
-  assert.ok(sw.includes('function cacheKey(request)'));
-  assert.ok(sw.indexOf('await fetch(request)') < sw.indexOf('caches.match(key, { ignoreSearch: true })'));
+test('service worker uses navigation-only offline fallback and never caches arbitrary GETs at runtime', () => {
+  // Navigation requests get a network-first fallback to the precached shell.
+  assert.ok(sw.includes("event.request.mode === 'navigate'"), 'navigation-only fallback gate');
+  assert.ok(sw.includes("caches.match('index.html', { ignoreSearch: true })"), 'navigation fallback uses ignoreSearch');
+  // Non-navigation same-origin GETs are cache-first from the precache, then network, with no runtime cache.put.
+  assert.ok(sw.includes('caches.match(event.request, { ignoreSearch: false })'), 'asset cache-first lookup');
+  assert.ok(!sw.includes('cache.put('), 'no runtime cache writes for arbitrary GETs');
+  // Old-cache cleanup stays scoped to this app's prefix.
   assert.ok(sw.includes('name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME'));
-  assert.ok(sw.includes('cache.put(key, response.clone())'));
 });
 
 test('every service worker precache asset exists', () => {
@@ -412,6 +415,55 @@ for (const [fg, bg] of borderPairs) {
   });
 }
 
+/* The Remove button label uses --unhealthy-edge text on the --field background.
+   It is bold 16px, which does not qualify as large text, so it needs 4.5:1. */
+test('Remove button text --unhealthy-edge on --field is at least 4.5 to 1 in light mode', () => {
+  assert.ok(tokens['unhealthy-edge'] && tokens.field, 'tokens defined');
+  assert.ok(ratio(tokens['unhealthy-edge'], tokens.field) >= 4.5, `${ratio(tokens['unhealthy-edge'], tokens.field).toFixed(2)}`);
+});
+
+test('dark Remove button text --unhealthy-edge on --field is at least 4.5 to 1', () => {
+  assert.ok(darkTokens['unhealthy-edge'] && darkTokens.field, 'dark tokens defined');
+  const r = ratio(darkTokens['unhealthy-edge'], darkTokens.field);
+  assert.ok(r >= 4.5, `dark Remove button contrast ${r.toFixed(2)} must be >= 4.5`);
+});
+
+/* WCAG 1.4.11: chart bar segments are meaningful graphical objects and need 3:1
+   against the card surface in both themes. */
+const barPairs = [['bar-merv', 'card'], ['bar-hepa', 'card'], ['bar-box', 'card']];
+for (const [fg, bg] of barPairs) {
+  test(`chart bar ${fg} on ${bg} is at least 3 to 1 in light mode (WCAG 1.4.11)`, () => {
+    assert.ok(tokens[fg] && tokens[bg], `${fg} ${bg} defined`);
+    assert.ok(ratio(tokens[fg], tokens[bg]) >= 3.0, `${ratio(tokens[fg], tokens[bg]).toFixed(2)}`);
+  });
+  test(`dark chart bar ${fg} on ${bg} is at least 3 to 1 (WCAG 1.4.11)`, () => {
+    assert.ok(darkTokens[fg] && darkTokens[bg], `dark ${fg} ${bg} defined`);
+    assert.ok(ratio(darkTokens[fg], darkTokens[bg]) >= 3.0, `${ratio(darkTokens[fg], darkTokens[bg]).toFixed(2)}`);
+  });
+}
+
+test('service worker cache name is bumped to v2026-12-26', () => {
+  assert.ok(sw.includes("school-air-action-planner-v2026-12-26"), 'cache version bumped');
+});
+
+test('compact print sheet table text is at least 9pt for legibility', () => {
+  const print = css.slice(css.indexOf('@media print'));
+  const compact = Number((print.match(/\.sheet\[data-plan="compact"\] \.sheet-table \{ font-size: ([\d.]+)pt/) || [])[1]);
+  assert.ok(compact >= 9, `compact print table ${compact}pt must be >= 9pt`);
+});
+
+test('filtration disclosure and share-link budget warning strings exist in both languages', () => {
+  const I18n = require('../js/i18n.js');
+  for (const lang of ['en', 'es']) {
+    assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS[lang], 'methods.filtration'), `${lang} methods.filtration`);
+    assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS[lang], 'error.budgetShareLink'), `${lang} error.budgetShareLink`);
+    assert.ok(I18n.t(lang, 'methods.filtration').includes('ASHRAE'), `${lang} mentions ASHRAE`);
+    assert.ok(I18n.t(lang, 'methods.filtration').includes('50'), `${lang} discloses 50-65 percent E1 range`);
+  }
+  // The HTML methods section and print sheet both render the filtration disclosure.
+  assert.ok((html.match(/data-i18n="methods\.filtration"/g) || []).length >= 2, 'filtration disclosure appears on screen and in print');
+});
+
 test('the five-year lifecycle cost card is rendered from the engine cost model', () => {
   assert.ok(html.includes('id="lifecycle-copy"'), 'lifecycle copy element exists');
   assert.ok(html.includes('data-i18n="lifecycle.heading"'), 'lifecycle heading is translated');
@@ -534,7 +586,8 @@ test('a plan that funds more than four rooms prints on the compact sheet', () =>
   }
   const compact = Number((print.match(/\.sheet\[data-plan="compact"\] \.sheet-table \{ font-size: ([\d.]+)pt/) || [])[1]);
   const standard = Number((print.match(/\n\s+\.sheet-table \{[^}]*font-size: ([\d.]+)pt/) || [])[1]);
-  assert.ok(standard > compact && compact >= 7, `compact ${compact}pt must be smaller than standard ${standard}pt and at least 7pt`);
+  assert.ok(compact >= 9, `compact ${compact}pt must be at least 9pt for legibility`);
+  assert.ok(standard >= 9, `standard ${standard}pt must be at least 9pt for legibility`);
 });
 
 test('the sheet, its sections and its footer avoid breaking inside on shorter plans', () => {
