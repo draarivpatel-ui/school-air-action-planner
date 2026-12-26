@@ -99,11 +99,12 @@ test('service worker precaches with cache reload requests', () => {
 });
 
 test('service worker uses navigation-only offline fallback and never caches arbitrary GETs at runtime', () => {
-  // Navigation requests get a network-first fallback to the precached shell.
+  // Navigation requests get a network-first fallback to the precached shell, strictly scoped to CACHE_NAME.
   assert.ok(sw.includes("event.request.mode === 'navigate'"), 'navigation-only fallback gate');
-  assert.ok(sw.includes("caches.match('index.html', { ignoreSearch: true })"), 'navigation fallback uses ignoreSearch');
+  assert.ok(!sw.includes('caches.match('), 'no origin-wide caches.match calls on a shared host');
+  assert.ok(sw.includes("cache.match('index.html', { ignoreSearch: true })"), 'navigation fallback uses scoped ignoreSearch');
   // Non-navigation same-origin GETs are cache-first from the precache, then network, with no runtime cache.put.
-  assert.ok(sw.includes('caches.match(event.request, { ignoreSearch: false })'), 'asset cache-first lookup');
+  assert.ok(sw.includes('cache.match(event.request, { ignoreSearch: false })'), 'asset cache-first lookup is scoped');
   assert.ok(!sw.includes('cache.put('), 'no runtime cache writes for arbitrary GETs');
   // Old-cache cleanup stays scoped to this app's prefix.
   assert.ok(sw.includes('name.startsWith(CACHE_PREFIX) && name !== CACHE_NAME'));

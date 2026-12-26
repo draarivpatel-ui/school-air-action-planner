@@ -45,7 +45,8 @@ self.addEventListener('fetch', (event) => {
       try {
         return await fetch(event.request);
       } catch (error) {
-        const cached = await caches.match('index.html', { ignoreSearch: true });
+        const cache = await caches.open(CACHE_NAME);
+        const cached = await cache.match('index.html', { ignoreSearch: true });
         if (cached) return cached;
         throw error;
       }
@@ -54,7 +55,8 @@ self.addEventListener('fetch', (event) => {
   }
 
   event.respondWith((async () => {
-    const cached = await caches.match(event.request, { ignoreSearch: false });
+    const cache = await caches.open(CACHE_NAME);
+    const cached = await cache.match(event.request, { ignoreSearch: false });
     if (cached) return cached;
     return fetch(event.request);
   })());
