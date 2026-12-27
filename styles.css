@@ -32,6 +32,11 @@
   --bar-merv: #346c78;
   --bar-hepa: #986b26;
   --bar-box: #6d7540;
+  /* Budget curve chart colors (WCAG 1.4.11: >= 3:1 against --card in both themes). */
+  --curve-line: #1d4b5a;
+  --curve-dot: #1d4b5a;
+  --curve-knee: #b3461a;
+  --curve-active: #962c26;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --radius: 12px;
@@ -68,6 +73,10 @@
     --bar-merv: #5499ab;
     --bar-hepa: #c89b4a;
     --bar-box: #9aa85e;
+    --curve-line: #7ab8cc;
+    --curve-dot: #7ab8cc;
+    --curve-knee: #e08a5a;
+    --curve-active: #d98d82;
   }
 }
 
@@ -263,6 +272,38 @@ tbody tr:last-child td { border-bottom: 0; }
 .bar-zero { fill: var(--rule); }
 .chart-axis { stroke: var(--rule-strong); stroke-width: 1; }
 
+/* Budget sensitivity curve chart */
+.curve-chart { margin-top: 12px; }
+.curve-svg { display: block; width: 100%; height: auto; }
+.curve-axis { stroke: var(--rule-strong); stroke-width: 1.5; }
+.curve-tick { stroke: var(--rule-strong); stroke-width: 1; }
+.curve-tick-label { fill: var(--muted); font-size: 11px; font-family: var(--sans); }
+.curve-axis-title { fill: var(--ink); font-size: 12px; font-weight: 650; font-family: var(--sans); }
+.curve-line { stroke: var(--curve-line); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.curve-dot { fill: var(--curve-dot); stroke: var(--card); stroke-width: 1.5; cursor: pointer; }
+.curve-dot:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.curve-knee-ring { fill: none; stroke: var(--curve-knee); stroke-width: 2.5; }
+.curve-knee-label { fill: var(--curve-knee); font-size: 12px; font-weight: 750; font-family: var(--sans); }
+.curve-active-line { stroke: var(--curve-active); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.curve-active-label { fill: var(--curve-active); font-size: 11px; font-weight: 750; font-family: var(--sans); }
+
+/* Quick budget milestone buttons: 44px minimum touch targets. */
+.curve-milestones { margin-top: 14px; }
+.curve-milestone-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.curve-milestone-btn {
+  min-width: 44px; min-height: 44px; padding: 8px 14px;
+  border: 1.5px solid var(--rule-strong); border-radius: 9px;
+  background: var(--card); color: var(--ink); cursor: pointer;
+  font-weight: 650; font-size: 0.92rem; line-height: 1.15;
+}
+.curve-milestone-btn:hover { background: var(--sel); border-color: var(--ink); }
+.curve-milestone-btn[aria-pressed="true"] {
+  border-color: var(--ink); background: var(--sel); font-weight: 750;
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+.curve-target-btn { border-color: var(--accent); color: var(--accent); }
+.curve-target-btn:hover { background: var(--sel); }
+
 .roi-list, .next-list { margin: 12px 0 0; padding-left: 1.45rem; display: grid; gap: 8px; }
 .roi-list li, .next-list li { padding-left: 3px; }
 .roi-list strong, .next-list strong { font-weight: 750; }
@@ -342,6 +383,16 @@ tbody tr:last-child td { border-bottom: 0; }
   .sheet-table th:nth-child(4) { width: 8%; }
   .sheet-table th:nth-child(5) { width: 18%; }
   .sheet-table td:nth-child(1), .sheet-table td:nth-child(4), .sheet-table td:nth-child(5), .sheet-table th:nth-child(1), .sheet-table th:nth-child(4), .sheet-table th:nth-child(5) { text-align: right; }
+  .sheet-curve { margin-top: 2px; break-inside: avoid; }
+  .sheet-curve h2 { margin: 2px 0 1px; }
+  .sheet-curve-row { margin: 0; font-size: 8pt; line-height: 1.15; }
+  /* On the compact twelve-room sheet the curve summary collapses to one inline
+     line so the page still fits with long Spanish room names. */
+  .sheet[data-plan="compact"] .sheet-curve { margin-top: 1px; }
+  .sheet[data-plan="compact"] .sheet-curve h2 { display: none; }
+  .sheet[data-plan="compact"] #s-curve-rows { display: inline; font-size: 7pt; line-height: 1.05; }
+  .sheet[data-plan="compact"] .sheet-curve-row { display: inline; font-size: 7pt; margin: 0; }
+  .sheet[data-plan="compact"] .sheet-curve-row + .sheet-curve-row::before { content: "  "; }
   .sheet-columns { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
   .sheet[data-plan="compact"] .sheet-columns { gap: 8px; }
   .sheet ul { margin: 2px 0 0; padding-left: 1.1rem; }

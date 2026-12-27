@@ -23,6 +23,7 @@
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="styles.css">
 <script src="js/core.js" defer></script>
+<script src="js/budget-curve.js" defer></script>
 <script src="js/i18n.js" defer></script>
 <script src="js/app.js" defer></script>
 </head>
@@ -205,6 +206,18 @@
             <ol class="roi-list" id="roi-list"></ol>
           </section>
 
+          <section class="card curve-card" aria-labelledby="curve-heading">
+            <h2 id="curve-heading" data-i18n="curve.heading">Grant budget sensitivity curve</h2>
+            <p class="help" data-i18n="curve.help">Each point runs the exact optimizer at that budget. The curve shows how student-hours at or below 9.0 µg/m³ and the exposure reduction index grow as the grant grows. The knee marks the step with the steepest marginal gain per $1,000.</p>
+            <div class="curve-chart" id="curve-chart"></div>
+            <p class="pm-error" id="curve-empty" role="alert" hidden data-i18n="curve.noData">Enter valid scenario inputs to see the budget sensitivity curve.</p>
+            <fieldset class="curve-milestones">
+              <legend class="visually-hidden" data-i18n="curve.milestonesLegend">Quick budget milestones</legend>
+              <div class="curve-milestone-row" id="curve-milestone-row"></div>
+            </fieldset>
+            <p class="visually-hidden" id="curve-readout" role="status" aria-live="polite"></p>
+          </section>
+
           <section class="card purchases-card" aria-labelledby="purchases-heading">
             <h2 id="purchases-heading" data-i18n="purchases.heading">Ranked purchase plan</h2>
             <div class="table-wrap" tabindex="0" role="region" data-i18n-aria="purchases.scroll" aria-label="Ranked purchase plan table. Scroll horizontally for more columns.">
@@ -293,6 +306,10 @@
       <tbody id="s-plan-body"></tbody>
     </table>
     <p id="s-cost-range"></p>
+  </section>
+  <section class="sheet-curve" id="s-curve-section">
+    <h2 data-i18n="curve.printHeading">Budget milestones compared</h2>
+    <div id="s-curve-rows"></div>
   </section>
   <section class="sheet-columns">
     <div>

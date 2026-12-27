@@ -43,7 +43,7 @@ function walk(dir, out = []) {
 }
 
 check('required project files exist', () => {
-  for (const rel of ['index.html', 'styles.css', 'sw.js', '.nojekyll', 'README.md', 'package.json', 'js/core.js', 'js/i18n.js', 'js/app.js', 'scripts/check.js', 'scripts/run-tests.js']) {
+  for (const rel of ['index.html', 'styles.css', 'sw.js', '.nojekyll', 'README.md', 'package.json', 'js/core.js', 'js/budget-curve.js', 'js/i18n.js', 'js/app.js', 'scripts/check.js', 'scripts/run-tests.js']) {
     if (!existsSync(join(ROOT, rel))) throw new Error(`missing ${rel}`);
   }
   return true;
@@ -93,7 +93,7 @@ check('service worker precache list is complete and local', () => {
   if (!sw.includes("cache: 'reload'")) throw new Error('cache reload missing');
   const list = (sw.match(/const ASSETS = \[([\s\S]*?)\];/) || [])[1] || '';
   const assets = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]).filter((a) => a !== './');
-  for (const required of ['index.html', 'styles.css', 'js/core.js', 'js/i18n.js', 'js/app.js']) {
+  for (const required of ['index.html', 'styles.css', 'js/core.js', 'js/budget-curve.js', 'js/i18n.js', 'js/app.js']) {
     if (!assets.includes(required)) throw new Error(`missing precache ${required}`);
   }
   for (const asset of assets) if (!existsSync(join(ROOT, asset))) throw new Error(`missing asset ${asset}`);
@@ -106,7 +106,7 @@ const SOCIAL_URL_TAGS = /<meta\s+(?:property="og:(?:image|url)"|name="twitter:im
 
 check('runtime assets contain no external URL beyond the SVG namespace and the first-party social preview address', () => {
   const allowed = new Set(['http://www.w3.org/2000/svg']);
-  for (const rel of ['index.html', 'styles.css', 'sw.js', 'js/core.js', 'js/i18n.js', 'js/app.js']) {
+  for (const rel of ['index.html', 'styles.css', 'sw.js', 'js/core.js', 'js/budget-curve.js', 'js/i18n.js', 'js/app.js']) {
     const source = rel === 'index.html' ? read(rel).replace(SOCIAL_URL_TAGS, '') : read(rel);
     for (const m of source.matchAll(/https?:\/\/[^\s'")]+/g)) {
       if (!allowed.has(m[0])) throw new Error(`${rel}: ${m[0]}`);

@@ -2,6 +2,7 @@
 
 (function schoolAirApp() {
   const Core = window.SchoolAirCore;
+  const BudgetCurve = window.SchoolAirBudgetCurve;
   const I18n = window.SchoolAirI18n;
   const STORAGE_KEY = 'school-air-action-planner-v2';
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -12,6 +13,8 @@
   let lang = 'en';
   let scenario = Core.defaultScenario();
   let currentPlan = null;
+  let curveData = null;
+  let curveFocusIndex = -1;
   let roomRowsKey = '';
   let hashTimer = 0;
   let statusTimer = 0;
@@ -511,6 +514,213 @@
     }
   }
 
+  /* Budget sensitivity curve. Runs the exact optimizer across a deterministic
+     sweep of grant budgets and charts student-hours at target against budget. */
+  function renderBudgetCurve(plan) {
+    const host = $('curve-chart');
+    const empty = $('curve-empty');
+    host.textContent = '';
+    if (!plan.inputValid || !plan.summary || !BudgetCurve) {
+      curveData = null;
+      empty.hidden = false;
+      renderCurveMilestones(null);
+      return;
+    }
+    empty.hidden = true;
+    curveData = BudgetCurve.computeBudgetCurve(plan.scenario);
+    if (!curveData.points.length) {
+      empty.hidden = false;
+      renderCurveMilestones(null);
+      return;
+    }
+    renderCurveMilestones(curveData);
+    drawCurveChart(curveData, plan.scenario.budget);
+  }
+
+  function drawCurveChart(data, activeBudget) {
+    const host = $('curve-chart');
+    host.textContent = '';
+    const points = data.points;
+    const narrow = (host.clientWidth || 760) < 560;
+    const width = narrow ? 390 : 860;
+    const height = narrow ? 260 : 320;
+    const padL = narrow ? 44 : 56;
+    const padR = narrow ? 12 : 20;
+    const padT = 24;
+    const padB = narrow ? 44 : 50;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+    const maxBudget = Math.max(1, points[points.length - 1].budget);
+    const maxCoverage = 100;
+
+    const xFor = (b) => padL + (b / maxBudget) * plotW;
+    const yFor = (pct) => padT + plotH - (Math.min(maxCoverage, Math.max(0, pct)) / maxCoverage) * plotH;
+
+    const svg = svgEl('svg', {
+      viewBox: `0 0 ${width} ${height}`,
+      role: 'img',
+      'aria-labelledby': 'curve-title curve-desc',
+      class: 'curve-svg',
+    });
+    const title = svgEl('title', { id: 'curve-title' });
+    title.textContent = t('curve.chartTitle');
+    const desc = svgEl('desc', { id: 'curve-desc' });
+    desc.textContent = t('curve.chartDesc');
+    svg.appendChild(title);
+    svg.appendChild(desc);
+
+    /* Axes */
+    svg.appendChild(svgEl('line', { x1: padL, y1: padT, x2: padL, y2: padT + plotH, class: 'curve-axis' }));
+    svg.appendChild(svgEl('line', { x1: padL, y1: padT + plotH, x2: padL + plotW, y2: padT + plotH, class: 'curve-axis' }));
+
+    /* Y-axis ticks at 0, 25, 50, 75, 100 */
+    for (const pct of [0, 25, 50, 75, 100]) {
+      const y = yFor(pct);
+      svg.appendChild(svgEl('line', { x1: padL - 4, y1: y, x2: padL, y2: y, class: 'curve-tick' }));
+      const label = svgEl('text', { x: padL - 8, y: y + 4, class: 'curve-tick-label', 'text-anchor': 'end' });
+      label.textContent = `${pct}%`;
+      svg.appendChild(label);
+    }
+
+    /* X-axis ticks at each sweep budget */
+    for (const pt of points) {
+      const x = xFor(pt.budget);
+      svg.appendChild(svgEl('line', { x1: x, y1: padT + plotH, x2: x, y2: padT + plotH + 4, class: 'curve-tick' }));
+      if (pt.budget === 0 || pt.budget % 1000 === 0 || pt.budget === maxBudget) {
+        const label = svgEl('text', { x, y: padT + plotH + 16, class: 'curve-tick-label', 'text-anchor': 'middle' });
+        label.textContent = money(pt.budget);
+        svg.appendChild(label);
+      }
+    }
+
+    /* Axis titles */
+    const xTitle = svgEl('text', { x: padL + plotW / 2, y: height - 6, class: 'curve-axis-title', 'text-anchor': 'middle' });
+    xTitle.textContent = t('curve.xAxis');
+    svg.appendChild(xTitle);
+    const yTitle = svgEl('text', { x: 14, y: padT + plotH / 2, class: 'curve-axis-title', 'text-anchor': 'middle', transform: `rotate(-90 14 ${padT + plotH / 2})` });
+    yTitle.textContent = t('curve.yAxis');
+    svg.appendChild(yTitle);
+
+    /* Coverage line path */
+    let pathD = '';
+    points.forEach((pt, i) => {
+      const x = xFor(pt.budget);
+      const y = yFor(pt.finalCoveragePct);
+      pathD += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)} `;
+    });
+    svg.appendChild(svgEl('path', { d: pathD.trim(), class: 'curve-line', fill: 'none' }));
+
+    /* Data point circles, focusable for keyboard inspection */
+    points.forEach((pt, i) => {
+      const x = xFor(pt.budget);
+      const y = yFor(pt.finalCoveragePct);
+      const circle = svgEl('circle', {
+        cx: x,
+        cy: y,
+        r: narrow ? 5 : 6,
+        class: 'curve-dot',
+        tabindex: '0',
+        role: 'button',
+        'data-curve-index': String(i),
+        'aria-label': curvePointAria(pt, i, points),
+      });
+      svg.appendChild(circle);
+    });
+
+    /* Knee marker */
+    if (data.kneeIndex > 0 && data.kneeIndex < points.length) {
+      const kp = points[data.kneeIndex];
+      const kx = xFor(kp.budget);
+      const ky = yFor(kp.finalCoveragePct);
+      svg.appendChild(svgEl('circle', { cx: kx, cy: ky, r: narrow ? 9 : 11, class: 'curve-knee-ring' }));
+      const kLabel = svgEl('text', { x: kx, y: ky - (narrow ? 14 : 17), class: 'curve-knee-label', 'text-anchor': 'middle' });
+      kLabel.textContent = t('curve.kneeLabel');
+      svg.appendChild(kLabel);
+    }
+
+    /* Active budget marker */
+    const activeX = xFor(Math.min(activeBudget, maxBudget));
+    svg.appendChild(svgEl('line', { x1: activeX, y1: padT, x2: activeX, y2: padT + plotH, class: 'curve-active-line' }));
+    const aLabel = svgEl('text', { x: activeX, y: padT - 6, class: 'curve-active-label', 'text-anchor': 'middle' });
+    aLabel.textContent = t('curve.activeLabel');
+    svg.appendChild(aLabel);
+
+    host.appendChild(svg);
+  }
+
+  function curvePointAria(pt, index, points) {
+    const roi = BudgetCurve.marginalRoiPer1000(points, index);
+    const base = {
+      budget: money(pt.budget),
+      rooms: integer(pt.fundedRooms),
+      coverage: number1(pt.finalCoveragePct),
+    };
+    if (index === 0) return t('curve.readoutFirst', base);
+    return t('curve.readout', { ...base, roi: integer(Math.round(roi)) });
+  }
+
+  function renderCurveMilestones(data) {
+    const row = $('curve-milestone-row');
+    row.textContent = '';
+    curveFocusIndex = -1;
+    if (!data || !data.points.length) return;
+    const activeBudget = scenario.budget;
+    const costToTarget = currentPlan && currentPlan.summary ? currentPlan.summary.costToTarget : null;
+
+    /* Fixed milestone buttons from the sweep, plus a Target button when the
+       cost-to-target is achievable and differs from every fixed stop. */
+    const stops = BudgetCurve.DEFAULT_MILESTONES.filter((b) => b > 0 && b <= BudgetCurve.SWEEP_CAP);
+    for (const b of stops) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'curve-milestone-btn';
+      btn.textContent = money(b);
+      btn.setAttribute('aria-label', t('curve.milestoneLabel', { amount: money(b) }));
+      btn.dataset.budgetValue = String(b);
+      if (b === activeBudget) btn.setAttribute('aria-pressed', 'true');
+      else btn.setAttribute('aria-pressed', 'false');
+      btn.addEventListener('click', () => applyMilestoneBudget(b));
+      row.appendChild(btn);
+    }
+    if (Number.isFinite(costToTarget) && costToTarget > 0 && costToTarget <= BudgetCurve.SWEEP_CAP && !stops.includes(costToTarget)) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'curve-milestone-btn curve-target-btn';
+      btn.textContent = t('curve.targetButton');
+      btn.setAttribute('aria-label', t('curve.targetLabel', { amount: money(costToTarget) }));
+      btn.dataset.budgetValue = String(costToTarget);
+      if (costToTarget === activeBudget) btn.setAttribute('aria-pressed', 'true');
+      else btn.setAttribute('aria-pressed', 'false');
+      btn.addEventListener('click', () => applyMilestoneBudget(costToTarget));
+      row.appendChild(btn);
+    }
+  }
+
+  function applyMilestoneBudget(budget) {
+    shareLinkBudgetWarning = false;
+    scenario.budget = budget;
+    renderNow({ syncControls: true });
+    const input = $('budget-input');
+    if (input) input.value = String(budget);
+    announceCurveReadout();
+  }
+
+  function announceCurveReadout() {
+    if (!curveData || !curveData.points.length) return;
+    const activeBudget = scenario.budget;
+    let idx = curveData.points.findIndex((p) => p.budget === activeBudget);
+    if (idx < 0) {
+      /* Find the closest point at or below the active budget. */
+      for (let i = curveData.points.length - 1; i >= 0; i -= 1) {
+        if (curveData.points[i].budget <= activeBudget) { idx = i; break; }
+      }
+    }
+    if (idx < 0) idx = 0;
+    curveFocusIndex = idx;
+    const pt = curveData.points[idx];
+    $('curve-readout').textContent = curvePointAria(pt, idx, curveData.points);
+  }
+
   function renderNext(summary) {
     const list = $('next-list');
     list.textContent = '';
@@ -721,6 +931,42 @@
       }
     }
     $('s-cost-range').textContent = costRangeCopy(s, plan.scenario.budget, 'print.costsLine');
+    renderPrintCurveRows(plan);
+  }
+
+  /* Compact print row comparing a few key budget milestones so a reviewer sees
+     the sensitivity curve summary on the one-page proposal. */
+  function renderPrintCurveRows(plan) {
+    const host = $('s-curve-rows');
+    const section = $('s-curve-section');
+    if (!host || !section) return;
+    host.textContent = '';
+    if (!plan.inputValid || !plan.summary || !BudgetCurve) {
+      section.hidden = true;
+      return;
+    }
+    const data = BudgetCurve.computeBudgetCurve(plan.scenario);
+    if (!data.points.length) {
+      section.hidden = true;
+      return;
+    }
+    section.hidden = false;
+    /* Pick up to two representative stops so the compact twelve-room sheet
+       still fits on one page: the active budget and the cap. */
+    const picks = new Set();
+    picks.add(plan.scenario.budget);
+    picks.add(data.points[data.points.length - 1].budget);
+    const chosen = data.points.filter((p) => picks.has(p.budget)).slice(0, 2);
+    for (const pt of chosen) {
+      const p = document.createElement('p');
+      p.className = 'sheet-curve-row';
+      p.textContent = t('curve.printRow', {
+        budget: money(pt.budget),
+        rooms: integer(pt.fundedRooms),
+        coverage: number1(pt.finalCoveragePct),
+      });
+      host.appendChild(p);
+    }
   }
 
   function persist() {
@@ -790,6 +1036,7 @@
       $('status').textContent = statusText;
       announceStatus(statusText);
       renderVerdict(currentPlan);
+      renderBudgetCurve(currentPlan);
       persist();
       return;
     }
@@ -800,6 +1047,7 @@
     renderLifecycle(currentPlan);
     renderAllocationChart(currentPlan.summary);
     renderRoi(currentPlan.summary);
+    renderBudgetCurve(currentPlan);
     renderPlanTable(currentPlan.summary);
     renderNext(currentPlan.summary);
     renderTarget(currentPlan);
@@ -957,6 +1205,46 @@
       if (nextFocus && !nextFocus.disabled) nextFocus.focus();
       else $('add-room-btn').focus();
     });
+    /* Curve chart dot inspection: click or keyboard focus on a dot announces the
+       exact rooms funded, coverage and marginal ROI for that budget step. */
+    $('curve-chart').addEventListener('click', (event) => {
+      const dot = event.target instanceof Element ? event.target.closest('[data-curve-index]') : null;
+      if (!dot || !curveData) return;
+      const idx = Number(dot.getAttribute('data-curve-index'));
+      if (!Number.isInteger(idx) || idx < 0 || idx >= curveData.points.length) return;
+      curveFocusIndex = idx;
+      $('curve-readout').textContent = curvePointAria(curveData.points[idx], idx, curveData.points);
+    });
+    $('curve-chart').addEventListener('keydown', (event) => {
+      const dot = event.target instanceof Element ? event.target.closest('[data-curve-index]') : null;
+      if (!dot || !curveData) return;
+      const idx = Number(dot.getAttribute('data-curve-index'));
+      if (!Number.isInteger(idx)) return;
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        curveFocusIndex = idx;
+        $('curve-readout').textContent = curvePointAria(curveData.points[idx], idx, curveData.points);
+      } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+        event.preventDefault();
+        const next = Math.min(curveData.points.length - 1, idx + 1);
+        const nextDot = $('curve-chart').querySelector(`[data-curve-index="${next}"]`);
+        if (nextDot) nextDot.focus();
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+        event.preventDefault();
+        const prev = Math.max(0, idx - 1);
+        const prevDot = $('curve-chart').querySelector(`[data-curve-index="${prev}"]`);
+        if (prevDot) prevDot.focus();
+      }
+    });
+    $('curve-chart').addEventListener('focusin', (event) => {
+      const dot = event.target instanceof Element ? event.target.closest('[data-curve-index]') : null;
+      if (!dot || !curveData) return;
+      const idx = Number(dot.getAttribute('data-curve-index'));
+      if (!Number.isInteger(idx) || idx < 0 || idx >= curveData.points.length) return;
+      curveFocusIndex = idx;
+      $('curve-readout').textContent = curvePointAria(curveData.points[idx], idx, curveData.points);
+    });
+
     let resizeTimer = 0;
     window.addEventListener('beforeprint', flushScheduledRender);
     window.addEventListener('pagehide', flushScheduledRender);
@@ -974,7 +1262,10 @@
     window.addEventListener('resize', () => {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
-        if (currentPlan && currentPlan.inputValid && currentPlan.summary) renderAllocationChart(currentPlan.summary);
+        if (currentPlan && currentPlan.inputValid && currentPlan.summary) {
+          renderAllocationChart(currentPlan.summary);
+          if (curveData && curveData.points.length) drawCurveChart(curveData, scenario.budget);
+        }
       }, 120);
     });
   }
@@ -1008,7 +1299,7 @@
   }
 
   function init() {
-    if (!Core || !I18n) return;
+    if (!Core || !I18n || !BudgetCurve) return;
     loadInitialState();
     bindEvents();
     renderAll({ syncControls: true });

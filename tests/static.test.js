@@ -10,7 +10,7 @@ const read = (p) => readFileSync(join(ROOT, p), 'utf8');
 const html = read('index.html');
 const css = read('styles.css');
 const sw = read('sw.js');
-const RUNTIME = ['index.html', 'styles.css', 'sw.js', 'js/core.js', 'js/i18n.js', 'js/app.js'];
+const RUNTIME = ['index.html', 'styles.css', 'sw.js', 'js/core.js', 'js/budget-curve.js', 'js/i18n.js', 'js/app.js'];
 const runtime = Object.fromEntries(RUNTIME.map((f) => [f, read(f)]));
 
 function walk(dir, out = []) {
@@ -70,7 +70,7 @@ test('no web fonts, CSS imports or remote url() in styles', () => {
 });
 
 test('app code has no analytics, network API, beacon or socket use', () => {
-  for (const name of ['js/core.js', 'js/i18n.js', 'js/app.js']) {
+  for (const name of ['js/core.js', 'js/budget-curve.js', 'js/i18n.js', 'js/app.js']) {
     assert.ok(!/\bfetch\(|XMLHttpRequest|sendBeacon|new WebSocket|EventSource|gtag|analytics/.test(runtime[name]), name);
   }
 });
@@ -86,7 +86,7 @@ test('favicon is an inline data URL so the browser makes no extra request', () =
 
 test('scripts and styles load by relative classic paths that work from file://', () => {
   assert.ok(html.includes('href="styles.css"'));
-  for (const src of ['js/core.js', 'js/i18n.js', 'js/app.js']) assert.ok(html.includes(`src="${src}"`));
+  for (const src of ['js/core.js', 'js/budget-curve.js', 'js/i18n.js', 'js/app.js']) assert.ok(html.includes(`src="${src}"`));
   assert.ok(!/<script[^>]+type="module"/.test(html));
   assert.ok(/<script src="js\/core\.js" defer><\/script>/.test(html));
   assert.ok(!/(src|href)="\//.test(html));
@@ -113,8 +113,9 @@ test('service worker uses navigation-only offline fallback and never caches arbi
 test('every service worker precache asset exists', () => {
   const list = (sw.match(/const ASSETS = \[([\s\S]*?)\];/) || [])[1] || '';
   const assets = [...list.matchAll(/'([^']+)'/g)].map((m) => m[1]).filter((a) => a !== './');
-  assert.ok(assets.length >= 5);
+  assert.ok(assets.length >= 6);
   for (const asset of assets) assert.ok(existsSync(join(ROOT, asset)), asset);
+  assert.ok(assets.includes('js/budget-curve.js'), 'budget-curve.js is precached');
 });
 
 test('.nojekyll exists for static hosting without a build step', () => {
@@ -122,14 +123,14 @@ test('.nojekyll exists for static hosting without a build step', () => {
 });
 
 test('no innerHTML, outerHTML, insertAdjacentHTML, document.write, eval or Function in runtime JavaScript', () => {
-  for (const name of ['js/core.js', 'js/i18n.js', 'js/app.js', 'sw.js']) {
+  for (const name of ['js/core.js', 'js/budget-curve.js', 'js/i18n.js', 'js/app.js', 'sw.js']) {
     assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(runtime[name]), name);
   }
 });
 
 test('no inline script, inline handlers or style attributes in the page', () => {
   const scripts = (html.match(/<script/g) || []).length;
-  assert.equal(scripts, 3);
+  assert.equal(scripts, 4);
   assert.ok(!/\son[a-z]+="/i.test(html));
   assert.ok(!/\sstyle="/i.test(html));
   assert.ok(!/<style/i.test(html));
@@ -162,8 +163,8 @@ test('PM2.5 and budget inputs have labels and validation references available', 
 test('radio groups sit in fieldsets with legends', () => {
   const fieldsets = (html.match(/<fieldset/g) || []).length;
   const legends = (html.match(/<legend/g) || []).length;
-  assert.equal(fieldsets, 2);
-  assert.equal(legends, 2);
+  assert.equal(fieldsets, 3);
+  assert.equal(legends, 3);
 });
 
 test('results announce through one debounced polite live region without noisy visual status regions', () => {
@@ -454,8 +455,8 @@ for (const [fg, bg] of barPairs) {
   });
 }
 
-test('service worker cache name is bumped to v2026-12-26-v3', () => {
-  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-26-v3'"), 'cache version bumped');
+test('service worker cache name is bumped to v2026-12-27-v4', () => {
+  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-27-v4'"), 'cache version bumped');
 });
 
 test('compact print sheet table text is at least 9pt for legibility', () => {

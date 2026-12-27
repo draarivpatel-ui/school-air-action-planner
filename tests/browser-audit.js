@@ -384,7 +384,7 @@ async function auditDesktop(cdp, base) {
   })()`));
   check('desktop: funded impact strip gives a concrete before and after', await page.eval("!document.getElementById('impact-strip').hidden && document.getElementById('impact-copy').textContent.includes('77.1 to 32.4') && document.getElementById('impact-copy').textContent.includes('58.0%')"));
   check('desktop: high-cost budget overflow is called out', await page.eval("document.getElementById('m-cost-detail').textContent.includes('exceeds this budget by $874')"));
-  check('desktop: exactly one polite live region remains', await page.eval(`document.querySelectorAll('[role="status"]').length === 1 && document.querySelector('[role="status"]').id === 'status-live'`));
+  check('desktop: polite live regions are the status line and the curve readout', await page.eval(`document.querySelectorAll('[role="status"]').length === 2 && document.getElementById('status-live') !== null && document.getElementById('curve-readout') !== null`));
   check('desktop: target result is written in text as well as color', await page.eval("document.getElementById('plan-body').textContent.includes('above target')"));
   check('desktop: first next-funding MERV upgrade avoids contradictory one-total wording', await page.eval("document.getElementById('next-list').textContent.includes('Add a MERV 13 filter upgrade in Cafeteria, about $424') && !document.getElementById('next-list').textContent.includes('(1 total)')"));
   check('desktop: print impact line precedes the strict coverage line', await page.eval("(document.getElementById('s-impact').compareDocumentPosition(document.getElementById('s-coverage')) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0"));
