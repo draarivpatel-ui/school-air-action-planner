@@ -440,15 +440,15 @@ tbody tr:last-child td { border-bottom: 0; }
      print on one page with the method, the boundaries and the footer. Table text stays
      at or above 9pt for legibility; tighter type, leading, padding and margins
      compensate, keeping free page margin even for the longest Spanish method text. */
-  .sheet[data-plan="compact"] { font-size: 7.4pt; line-height: 1.04; }
+  .sheet[data-plan="compact"] { font-size: 7.4pt; line-height: 1.0; }
   .sheet[data-plan="compact"] .sheet-head { padding-bottom: 3px; margin-bottom: 3px; }
   .sheet[data-plan="compact"] h1 { font-size: 13pt; }
   .sheet[data-plan="compact"] h2 { margin: 2px 0 0; font-size: 9pt; }
   .sheet[data-plan="compact"] p { margin: 0.5px 0; }
-  .sheet[data-plan="compact"] section { margin-top: 2px; }
+  .sheet[data-plan="compact"] section { margin-top: 1px; }
   .sheet[data-plan="compact"] .sheet-table { font-size: 9pt; line-height: 1.02; margin-top: 1px; }
   .sheet[data-plan="compact"] .sheet-table th, .sheet[data-plan="compact"] .sheet-table td { padding: 0.5px 1px; }
   .sheet[data-plan="compact"] ul { margin: 1px 0 0; padding-left: 0.9rem; }
   .sheet[data-plan="compact"] li { margin: 0; }
-  .sheet[data-plan="compact"] footer { margin-top: 3px; padding-top: 2px; font-size: 8pt; }
+  .sheet[data-plan="compact"] footer { margin-top: 2px; padding-top: 2px; font-size: 8pt; }
 }

@@ -445,9 +445,9 @@ async function auditDesktop(cdp, base) {
   check('desktop: next-funding unit count matches the price of one added unit', await page.eval("document.getElementById('next-list').textContent.includes('Add 1 more commercial HEPA unit in Gym (3 total), about $440')"));
 
   /* Stress-test quick buttons jump the outdoor PM2.5 to a tier live. */
-  await page.click('.stress-quick-btn[data-outdoor-pm25="55.5"]');
+  await page.click('.stress-quick-btn[data-outdoor-pm25="55.4"]');
   await waitForAppCompute(page);
-  check('desktop: stress quick-test button jumps outdoor PM2.5 to the USG tier', await page.eval("document.getElementById('pm-number').value === '55.5' && document.getElementById('pm-slider').value === '55.5'"));
+  check('desktop: stress quick-test button jumps outdoor PM2.5 to the USG tier', await page.eval("document.getElementById('pm-number').value === '55.4' && document.getElementById('pm-slider').value === '55.4'"));
   await page.click('.stress-quick-btn[data-outdoor-pm25=\"148.6\"]');
   await waitForAppCompute(page);
   check('desktop: stress quick-test button restores the Very Unhealthy tier', await page.eval("document.getElementById('pm-number').value === '148.6'"));

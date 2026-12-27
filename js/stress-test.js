@@ -12,14 +12,17 @@
   if (typeof module === 'object' && module.exports) module.exports = factory(require('./core.js'));
   else root.SchoolAirStressTest = factory(root.SchoolAirCore);
 }(typeof globalThis !== 'undefined' ? globalThis : self, function buildStressTest(Core) {
-  /* EPA 2024 PM2.5 breakpoints: the lower edge of each escalation tier above Good.
-     Moderate starts at 35.5, USG at 55.5, Unhealthy at 125.5, Very Unhealthy at 148.6
-     (the app default wildfire demonstration value, inside the Very Unhealthy band). */
+  /* EPA 2024 PM2.5 breakpoints: one representative outdoor value inside each
+     escalation tier above Good, chosen so the tier key agrees exactly with
+     Core.pm25ToAqi(outdoorPm25).key: 35.4 is the top of Moderate, 55.4 the top of
+     USG, 125.4 the top of Unhealthy, and 148.6 (the app default wildfire
+     demonstration value) sits inside Very Unhealthy. The aqiKey field is enforced
+     against core.js by the regression test in tests/stress-test.test.js. */
   const SMOKE_TIERS = Object.freeze([
-    Object.freeze({ key: 'moderate', outdoorPm25: 35.5 }),
-    Object.freeze({ key: 'usg', outdoorPm25: 55.5 }),
-    Object.freeze({ key: 'unhealthy', outdoorPm25: 125.5 }),
-    Object.freeze({ key: 'very_unhealthy', outdoorPm25: 148.6 }),
+    Object.freeze({ key: 'moderate', aqiKey: 'moderate', outdoorPm25: 35.4 }),
+    Object.freeze({ key: 'usg', aqiKey: 'usg', outdoorPm25: 55.4 }),
+    Object.freeze({ key: 'unhealthy', aqiKey: 'unhealthy', outdoorPm25: 125.4 }),
+    Object.freeze({ key: 'very_unhealthy', aqiKey: 'very_unhealthy', outdoorPm25: 148.6 }),
   ]);
 
   /* Student-hour thresholds reported in the stress-test table. */
@@ -88,6 +91,7 @@
         : 0);
       return {
         key: tier.key,
+        aqiKey: tier.aqiKey,
         outdoorPm25: tier.outdoorPm25,
         baselineMeanPm25: weighted((r) => r.baselinePm25),
         fundedMeanPm25: weighted((r) => r.fundedPm25),
@@ -139,8 +143,11 @@
   /* High-sensitivity room equity check. Lists every nurse office and portable
      classroom, marks whether the current plan funds it, and for unfunded rooms
      computes the exact marginal first-year cost and modeled PM2.5 reduction to fund
-     the cheapest effective intervention. Read-only guidance: it never changes the
-     exact DP optimizer result. */
+     the cheapest effective intervention. An unfunded room whose no-intervention
+     baseline is already at or below the 9.0 Good threshold gets reason
+     'already_clean' with no marginal cost; one with no effective option gets
+     'no_effective_option'. Read-only guidance: it never changes the exact DP
+     optimizer result. */
   function computeEquityCheck(rawPlan) {
     const plan = resolvePlan(rawPlan);
     if (!plan.inputValid || !plan.summary) {
@@ -160,10 +167,23 @@
         currentAction: { ...selected.action },
         currentCost: selected.costs.firstYear[plan.scenario.costCase],
         currentPm25: selected.final.indoorPm25,
+        baselinePm25: null,
         marginal: null,
+        reason: null,
       };
       if (!funded) {
-        entry.marginal = cheapestEffectiveIntervention(roomEval, selected.action, plan.scenario);
+        /* Honest edge case: when the room's no-intervention baseline is already at
+           or below the 9.0 Good threshold, report already_clean instead of claiming
+           no effective addition exists. A HEPA unit could still lower PM2.5 further,
+           so the copy must state threshold compliance, not equipment limits. */
+        const baseline = Core.evaluateRoom(room, plan.scenario.outdoorPm25, { merv13: false, hepaUnits: 0, boxUnits: 0 });
+        entry.baselinePm25 = baseline.indoorPm25;
+        if (baseline.indoorPm25 <= THRESHOLD_GOOD + 1e-9) {
+          entry.reason = 'already_clean';
+        } else {
+          entry.marginal = cheapestEffectiveIntervention(roomEval, selected.action, plan.scenario);
+          if (!entry.marginal) entry.reason = 'no_effective_option';
+        }
       }
       rooms.push(entry);
     }

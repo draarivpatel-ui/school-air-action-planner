@@ -920,6 +920,8 @@
           room: entry.room.name,
           cost: money(entry.currentCost),
         });
+      } else if (entry.reason === 'already_clean') {
+        li.textContent = t('equity.alreadyClean', { room: entry.room.name });
       } else if (entry.marginal) {
         li.textContent = t('equity.unfunded', {
           room: entry.room.name,

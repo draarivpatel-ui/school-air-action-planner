@@ -12,10 +12,22 @@ function close(actual, expected, epsilon = 1e-9) {
 
 test('SMOKE_TIERS match the four EPA 2024 escalation levels in ascending order', () => {
   assert.equal(StressTest.SMOKE_TIERS.length, 4);
-  assert.deepEqual(StressTest.SMOKE_TIERS.map((t) => t.outdoorPm25), [35.5, 55.5, 125.5, 148.6]);
+  assert.deepEqual(StressTest.SMOKE_TIERS.map((t) => t.outdoorPm25), [35.4, 55.4, 125.4, 148.6]);
   assert.deepEqual(StressTest.SMOKE_TIERS.map((t) => t.key), ['moderate', 'usg', 'unhealthy', 'very_unhealthy']);
+  assert.deepEqual(StressTest.SMOKE_TIERS.map((t) => t.aqiKey), ['moderate', 'usg', 'unhealthy', 'very_unhealthy']);
   for (let i = 1; i < StressTest.SMOKE_TIERS.length; i += 1) {
     assert.ok(StressTest.SMOKE_TIERS[i].outdoorPm25 > StressTest.SMOKE_TIERS[i - 1].outdoorPm25);
+  }
+});
+
+test('every SMOKE_TIERS entry aqiKey agrees exactly with Core.pm25ToAqi(outdoorPm25).key (EPA 2024)', () => {
+  /* Ironclad regression guard: a tier label may never contradict the EPA 2024
+     category that core.js computes for the same outdoor PM2.5 value. */
+  for (const tier of StressTest.SMOKE_TIERS) {
+    const epa = Core.pm25ToAqi(tier.outdoorPm25);
+    assert.equal(epa.inputValid, true, `tier ${tier.key} outdoor ${tier.outdoorPm25} must be valid`);
+    assert.equal(tier.aqiKey, epa.key, `tier ${tier.key} aqiKey ${tier.aqiKey} != EPA key ${epa.key} at ${tier.outdoorPm25}`);
+    assert.equal(tier.key, epa.key, `tier key ${tier.key} != EPA key ${epa.key} at ${tier.outdoorPm25}`);
   }
 });
 
@@ -142,6 +154,48 @@ test('computeEquityCheck marks funded rooms with covered status and no marginal'
   }
 });
 
+test('computeEquityCheck reports already_clean for unfunded sensitive rooms at or below the 9.0 Good threshold', () => {
+  /* Regression guard for the honest edge case: at outdoor PM2.5 5 every sensitive
+     room baseline is already at or below 9.0, so the check must say the room is
+     already clean for threshold compliance instead of claiming no effective
+     addition exists within equipment limits (a HEPA unit would lower it further). */
+  const scenario = Core.defaultScenario();
+  scenario.outdoorPm25 = 5;
+  scenario.budget = 0;
+  const plan = Core.planCampus(scenario);
+  const result = StressTest.computeEquityCheck(plan);
+  assert.equal(result.inputValid, true);
+  assert.ok(result.rooms.length > 0, 'default scenario has sensitive rooms');
+  assert.equal(result.unfundedCount, result.rooms.length);
+  for (const entry of result.rooms) {
+    assert.equal(entry.funded, false);
+    assert.equal(entry.reason, 'already_clean', `${entry.room.name} should be already_clean`);
+    assert.equal(entry.marginal, null);
+    assert.ok(entry.baselinePm25 <= StressTest.THRESHOLD_GOOD + 1e-9, `${entry.room.name} baseline ${entry.baselinePm25} must be <= 9.0`);
+    /* The no-intervention baseline matches a direct core.js evaluation. */
+    const baseline = Core.evaluateRoom(entry.room, 5, { merv13: false, hepaUnits: 0, boxUnits: 0 });
+    close(entry.baselinePm25, baseline.indoorPm25, 1e-12);
+  }
+});
+
+test('computeEquityCheck keeps exact marginal cost for unfunded sensitive rooms above the Good threshold', () => {
+  const scenario = Core.defaultScenario();
+  scenario.budget = 0;
+  const plan = Core.planCampus(scenario);
+  const result = StressTest.computeEquityCheck(plan);
+  assert.ok(result.unfundedCount > 0, 'zero budget leaves sensitive rooms unfunded');
+  for (const entry of result.rooms) {
+    assert.equal(entry.funded, false);
+    assert.ok(entry.baselinePm25 > StressTest.THRESHOLD_GOOD + 1e-9, `${entry.room.name} baseline must exceed 9.0 here`);
+    assert.notEqual(entry.reason, 'already_clean');
+    if (entry.marginal) {
+      assert.equal(entry.reason, null);
+    } else {
+      assert.equal(entry.reason, 'no_effective_option');
+    }
+  }
+});
+
 test('computeEquityCheck flags unfunded sensitive rooms with exact marginal cost from core.js', () => {
   const scenario = Core.defaultScenario();
   scenario.budget = 0;
@@ -250,13 +304,16 @@ test('equity strings resolve placeholders in both languages', () => {
     assert.ok(unfunded.includes('Portable A') && !unfunded.includes('{'), `${lang} equity.unfunded`);
     const printLine = I18n.t(lang, 'equity.printLine', { unfunded: '2', total: '3' });
     assert.ok(!printLine.includes('{'), `${lang} equity.printLine`);
+    const alreadyClean = I18n.t(lang, 'equity.alreadyClean', { room: 'Nurse office' });
+    assert.ok(alreadyClean.includes('Nurse office') && !alreadyClean.includes('{'), `${lang} equity.alreadyClean`);
+    assert.ok(!alreadyClean.includes('equipment limits') && !alreadyClean.includes('límites del equipo'), `${lang} equity.alreadyClean must not claim equipment limits`);
   }
 });
 
 test('evaluateTierAtOutdoor holds the plan action fixed and varies only outdoor PM2.5', () => {
   const scenario = Core.defaultScenario();
   const plan = Core.planCampus(scenario);
-  const rowsLow = StressTest.evaluateTierAtOutdoor(plan, 35.5);
+  const rowsLow = StressTest.evaluateTierAtOutdoor(plan, 35.4);
   const rowsHigh = StressTest.evaluateTierAtOutdoor(plan, 148.6);
   assert.equal(rowsLow.length, rowsHigh.length);
   for (let i = 0; i < rowsLow.length; i += 1) {
