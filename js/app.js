@@ -3,6 +3,7 @@
 (function schoolAirApp() {
   const Core = window.SchoolAirCore;
   const BudgetCurve = window.SchoolAirBudgetCurve;
+  const StressTest = window.SchoolAirStressTest;
   const I18n = window.SchoolAirI18n;
   const STORAGE_KEY = 'school-air-action-planner-v2';
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -15,6 +16,8 @@
   let currentPlan = null;
   let curveData = null;
   let curveFocusIndex = -1;
+  let stressData = null;
+  let equityData = null;
   let roomRowsKey = '';
   let hashTimer = 0;
   let statusTimer = 0;
@@ -721,6 +724,216 @@
     $('curve-readout').textContent = curvePointAria(pt, idx, curveData.points);
   }
 
+  /* Smoke escalation stress-test. Holds the exact funded equipment fixed and
+     re-evaluates indoor PM2.5 at four EPA 2024 outdoor tiers using core.js physics. */
+  function renderStressTest(plan) {
+    const host = $('stress-chart');
+    const empty = $('stress-empty');
+    const body = $('stress-body');
+    const quickRow = $('stress-quick-row');
+    host.textContent = '';
+    body.textContent = '';
+    quickRow.textContent = '';
+    if (!plan.inputValid || !plan.summary || !StressTest) {
+      stressData = null;
+      equityData = null;
+      empty.hidden = false;
+      renderEquityCheck(plan);
+      return;
+    }
+    empty.hidden = true;
+    stressData = StressTest.computeSmokeEscalation(plan);
+    equityData = StressTest.computeEquityCheck(plan);
+    if (!stressData.tiers.length) {
+      empty.hidden = false;
+      renderEquityCheck(plan);
+      return;
+    }
+    drawStressChart(stressData);
+    renderStressTable(stressData);
+    renderStressQuickButtons(stressData);
+    renderEquityCheck(plan);
+  }
+
+  function stressTierLabel(key) {
+    const map = {
+      moderate: 'stress.tierModerate',
+      usg: 'stress.tierUsg',
+      unhealthy: 'stress.tierUnhealthy',
+      very_unhealthy: 'stress.tierVeryUnhealthy',
+    };
+    return t(map[key] || 'stress.tierModerate');
+  }
+
+  function drawStressChart(data) {
+    const host = $('stress-chart');
+    host.textContent = '';
+    const tiers = data.tiers;
+    const narrow = (host.clientWidth || 760) < 560;
+    const width = narrow ? 390 : 860;
+    const height = narrow ? 280 : 320;
+    const padL = narrow ? 44 : 56;
+    const padR = narrow ? 12 : 20;
+    const padT = 30;
+    const padB = narrow ? 56 : 60;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+    const maxPm = Math.max(1, ...tiers.map((tier) => Math.max(tier.baselineMeanPm25, tier.fundedMeanPm25)));
+    const groupW = plotW / tiers.length;
+    const barW = Math.min(48, (groupW - 16) / 2);
+
+    const yFor = (v) => padT + plotH - (Math.min(maxPm, Math.max(0, v)) / maxPm) * plotH;
+
+    const svg = svgEl('svg', {
+      viewBox: `0 0 ${width} ${height}`,
+      role: 'img',
+      'aria-labelledby': 'stress-title stress-desc',
+      class: 'stress-svg',
+    });
+    const title = svgEl('title', { id: 'stress-title' });
+    title.textContent = t('stress.chartTitle');
+    const desc = svgEl('desc', { id: 'stress-desc' });
+    desc.textContent = t('stress.chartDesc');
+    svg.appendChild(title);
+    svg.appendChild(desc);
+
+    /* Axes */
+    svg.appendChild(svgEl('line', { x1: padL, y1: padT, x2: padL, y2: padT + plotH, class: 'curve-axis' }));
+    svg.appendChild(svgEl('line', { x1: padL, y1: padT + plotH, x2: padL + plotW, y2: padT + plotH, class: 'curve-axis' }));
+
+    /* Y-axis ticks */
+    const yTicks = 4;
+    for (let i = 0; i <= yTicks; i += 1) {
+      const v = (maxPm / yTicks) * i;
+      const y = yFor(v);
+      svg.appendChild(svgEl('line', { x1: padL - 4, y1: y, x2: padL, y2: y, class: 'curve-tick' }));
+      const label = svgEl('text', { x: padL - 8, y: y + 4, class: 'curve-tick-label', 'text-anchor': 'end' });
+      label.textContent = number1(v);
+      svg.appendChild(label);
+    }
+
+    /* Grouped bars per tier */
+    tiers.forEach((tier, i) => {
+      const cx = padL + groupW * i + groupW / 2;
+      const baseX = cx - barW - 2;
+      const fundX = cx + 2;
+      const baseY = yFor(tier.baselineMeanPm25);
+      const fundY = yFor(tier.fundedMeanPm25);
+      svg.appendChild(svgEl('rect', {
+        x: baseX, y: baseY, width: barW, height: padT + plotH - baseY, rx: 3, class: 'stress-bar-baseline',
+      }));
+      svg.appendChild(svgEl('rect', {
+        x: fundX, y: fundY, width: barW, height: padT + plotH - fundY, rx: 3, class: 'stress-bar-funded',
+      }));
+      const baseVal = svgEl('text', { x: baseX + barW / 2, y: baseY - 4, class: 'stress-bar-value', 'text-anchor': 'middle' });
+      baseVal.textContent = number1(tier.baselineMeanPm25);
+      svg.appendChild(baseVal);
+      const fundVal = svgEl('text', { x: fundX + barW / 2, y: fundY - 4, class: 'stress-bar-value stress-bar-value-funded', 'text-anchor': 'middle' });
+      fundVal.textContent = number1(tier.fundedMeanPm25);
+      svg.appendChild(fundVal);
+      const tierLabel = svgEl('text', { x: cx, y: padT + plotH + 16, class: 'curve-tick-label', 'text-anchor': 'middle' });
+      tierLabel.textContent = stressTierLabel(tier.key);
+      svg.appendChild(tierLabel);
+    });
+
+    /* Legend */
+    const legendY = height - 8;
+    const legendBase = svgEl('rect', { x: padL, y: legendY - 10, width: 12, height: 12, rx: 2, class: 'stress-bar-baseline' });
+    svg.appendChild(legendBase);
+    const legendBaseText = svgEl('text', { x: padL + 16, y: legendY, class: 'curve-tick-label' });
+    legendBaseText.textContent = t('stress.baselineLabel');
+    svg.appendChild(legendBaseText);
+    const legendFund = svgEl('rect', { x: padL + (narrow ? 100 : 140), y: legendY - 10, width: 12, height: 12, rx: 2, class: 'stress-bar-funded' });
+    svg.appendChild(legendFund);
+    const legendFundText = svgEl('text', { x: padL + (narrow ? 116 : 156), y: legendY, class: 'curve-tick-label' });
+    legendFundText.textContent = t('stress.fundedLabel');
+    svg.appendChild(legendFundText);
+
+    host.appendChild(svg);
+  }
+
+  function renderStressTable(data) {
+    const body = $('stress-body');
+    body.textContent = '';
+    for (const tier of data.tiers) {
+      const tr = document.createElement('tr');
+      const cells = [
+        stressTierLabel(tier.key),
+        integer(Math.round(tier.baselineHoursAtGood)),
+        integer(Math.round(tier.fundedHoursAtGood)),
+        integer(Math.round(tier.baselineHoursAtModerate)),
+        integer(Math.round(tier.fundedHoursAtModerate)),
+      ];
+      cells.forEach((text) => {
+        const td = document.createElement('td');
+        td.textContent = text;
+        tr.appendChild(td);
+      });
+      body.appendChild(tr);
+    }
+  }
+
+  function renderStressQuickButtons(data) {
+    const row = $('stress-quick-row');
+    row.textContent = '';
+    for (const tier of data.tiers) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'stress-quick-btn';
+      btn.textContent = stressTierLabel(tier.key);
+      btn.setAttribute('aria-label', t('stress.quickLabel', { tier: stressTierLabel(tier.key) }));
+      btn.dataset.outdoorPm25 = String(tier.outdoorPm25);
+      const active = Math.abs(Number(scenario.outdoorPm25) - tier.outdoorPm25) < 1e-9;
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      btn.addEventListener('click', () => applyStressTier(tier.outdoorPm25));
+      row.appendChild(btn);
+    }
+  }
+
+  function applyStressTier(outdoorPm25) {
+    shareLinkBudgetWarning = false;
+    scenario.outdoorPm25 = outdoorPm25;
+    renderNow({ syncControls: true });
+    const input = $('pm-number');
+    if (input) input.value = String(outdoorPm25);
+  }
+
+  /* High-sensitivity room equity check. Lists nurse and portable rooms with funded
+     status and the exact marginal cost to fund the cheapest effective intervention. */
+  function renderEquityCheck(plan) {
+    const list = $('equity-list');
+    const empty = $('equity-empty');
+    list.textContent = '';
+    if (!plan.inputValid || !plan.summary || !equityData || !equityData.inputValid) {
+      empty.hidden = false;
+      return;
+    }
+    if (!equityData.rooms.length) {
+      empty.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+    for (const entry of equityData.rooms) {
+      const li = document.createElement('li');
+      if (entry.funded) {
+        li.textContent = t('equity.covered', {
+          room: entry.room.name,
+          cost: money(entry.currentCost),
+        });
+      } else if (entry.marginal) {
+        li.textContent = t('equity.unfunded', {
+          room: entry.room.name,
+          action: formatAction(entry.marginal.action),
+          cost: money(entry.marginal.cost),
+          reduction: number1(entry.marginal.reductionPm25),
+        });
+      } else {
+        li.textContent = t('equity.unfundedNone', { room: entry.room.name });
+      }
+      list.appendChild(li);
+    }
+  }
+
   function renderNext(summary) {
     const list = $('next-list');
     list.textContent = '';
@@ -932,6 +1145,45 @@
     }
     $('s-cost-range').textContent = costRangeCopy(s, plan.scenario.budget, 'print.costsLine');
     renderPrintCurveRows(plan);
+    renderPrintStress(plan);
+  }
+
+  /* Compact print line summarizing the smoke escalation stress-test and the
+     high-sensitivity equity check on the one-page proposal. */
+  function renderPrintStress(plan) {
+    const section = $('s-stress-section');
+    const stressLine = $('s-stress-line');
+    const equityLine = $('s-equity-line');
+    if (!section || !stressLine || !equityLine) return;
+    stressLine.textContent = '';
+    equityLine.textContent = '';
+    if (!plan.inputValid || !plan.summary || !StressTest) {
+      section.hidden = true;
+      return;
+    }
+    const stress = StressTest.computeSmokeEscalation(plan);
+    const equity = StressTest.computeEquityCheck(plan);
+    if (!stress.tiers.length) {
+      section.hidden = true;
+      return;
+    }
+    section.hidden = false;
+    const top = stress.tiers[stress.tiers.length - 1];
+    stressLine.textContent = t('stress.printLine', {
+      funded: number1(top.fundedMeanPm25),
+      baseline: number1(top.baselineMeanPm25),
+      hoursGood: integer(Math.round(top.fundedHoursAtGood)),
+    });
+    if (!equity.inputValid || !equity.rooms.length) {
+      equityLine.textContent = t('equity.printNone');
+    } else if (equity.unfundedCount === 0) {
+      equityLine.textContent = t('equity.printAllFunded', { total: integer(equity.rooms.length) });
+    } else {
+      equityLine.textContent = t('equity.printLine', {
+        unfunded: integer(equity.unfundedCount),
+        total: integer(equity.rooms.length),
+      });
+    }
   }
 
   /* Compact print row comparing a few key budget milestones so a reviewer sees
@@ -1037,6 +1289,7 @@
       announceStatus(statusText);
       renderVerdict(currentPlan);
       renderBudgetCurve(currentPlan);
+      renderStressTest(currentPlan);
       persist();
       return;
     }
@@ -1048,6 +1301,7 @@
     renderAllocationChart(currentPlan.summary);
     renderRoi(currentPlan.summary);
     renderBudgetCurve(currentPlan);
+    renderStressTest(currentPlan);
     renderPlanTable(currentPlan.summary);
     renderNext(currentPlan.summary);
     renderTarget(currentPlan);
@@ -1265,6 +1519,7 @@
         if (currentPlan && currentPlan.inputValid && currentPlan.summary) {
           renderAllocationChart(currentPlan.summary);
           if (curveData && curveData.points.length) drawCurveChart(curveData, scenario.budget);
+          if (stressData && stressData.tiers.length) drawStressChart(stressData);
         }
       }, 120);
     });
@@ -1299,7 +1554,7 @@
   }
 
   function init() {
-    if (!Core || !I18n || !BudgetCurve) return;
+    if (!Core || !I18n || !BudgetCurve || !StressTest) return;
     loadInitialState();
     bindEvents();
     renderAll({ syncControls: true });

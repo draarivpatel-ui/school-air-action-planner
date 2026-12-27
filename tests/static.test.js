@@ -10,7 +10,7 @@ const read = (p) => readFileSync(join(ROOT, p), 'utf8');
 const html = read('index.html');
 const css = read('styles.css');
 const sw = read('sw.js');
-const RUNTIME = ['index.html', 'styles.css', 'sw.js', 'js/core.js', 'js/budget-curve.js', 'js/i18n.js', 'js/app.js'];
+const RUNTIME = ['index.html', 'styles.css', 'sw.js', 'js/core.js', 'js/budget-curve.js', 'js/stress-test.js', 'js/i18n.js', 'js/app.js'];
 const runtime = Object.fromEntries(RUNTIME.map((f) => [f, read(f)]));
 
 function walk(dir, out = []) {
@@ -70,7 +70,7 @@ test('no web fonts, CSS imports or remote url() in styles', () => {
 });
 
 test('app code has no analytics, network API, beacon or socket use', () => {
-  for (const name of ['js/core.js', 'js/budget-curve.js', 'js/i18n.js', 'js/app.js']) {
+  for (const name of ['js/core.js', 'js/budget-curve.js', 'js/stress-test.js', 'js/i18n.js', 'js/app.js']) {
     assert.ok(!/\bfetch\(|XMLHttpRequest|sendBeacon|new WebSocket|EventSource|gtag|analytics/.test(runtime[name]), name);
   }
 });
@@ -86,7 +86,7 @@ test('favicon is an inline data URL so the browser makes no extra request', () =
 
 test('scripts and styles load by relative classic paths that work from file://', () => {
   assert.ok(html.includes('href="styles.css"'));
-  for (const src of ['js/core.js', 'js/budget-curve.js', 'js/i18n.js', 'js/app.js']) assert.ok(html.includes(`src="${src}"`));
+  for (const src of ['js/core.js', 'js/budget-curve.js', 'js/stress-test.js', 'js/i18n.js', 'js/app.js']) assert.ok(html.includes(`src="${src}"`));
   assert.ok(!/<script[^>]+type="module"/.test(html));
   assert.ok(/<script src="js\/core\.js" defer><\/script>/.test(html));
   assert.ok(!/(src|href)="\//.test(html));
@@ -116,6 +116,7 @@ test('every service worker precache asset exists', () => {
   assert.ok(assets.length >= 6);
   for (const asset of assets) assert.ok(existsSync(join(ROOT, asset)), asset);
   assert.ok(assets.includes('js/budget-curve.js'), 'budget-curve.js is precached');
+  assert.ok(assets.includes('js/stress-test.js'), 'stress-test.js is precached');
 });
 
 test('.nojekyll exists for static hosting without a build step', () => {
@@ -123,14 +124,14 @@ test('.nojekyll exists for static hosting without a build step', () => {
 });
 
 test('no innerHTML, outerHTML, insertAdjacentHTML, document.write, eval or Function in runtime JavaScript', () => {
-  for (const name of ['js/core.js', 'js/budget-curve.js', 'js/i18n.js', 'js/app.js', 'sw.js']) {
+  for (const name of ['js/core.js', 'js/budget-curve.js', 'js/stress-test.js', 'js/i18n.js', 'js/app.js', 'sw.js']) {
     assert.ok(!/innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\(|new Function/.test(runtime[name]), name);
   }
 });
 
 test('no inline script, inline handlers or style attributes in the page', () => {
   const scripts = (html.match(/<script/g) || []).length;
-  assert.equal(scripts, 4);
+  assert.equal(scripts, 5);
   assert.ok(!/\son[a-z]+="/i.test(html));
   assert.ok(!/\sstyle="/i.test(html));
   assert.ok(!/<style/i.test(html));
@@ -163,8 +164,8 @@ test('PM2.5 and budget inputs have labels and validation references available', 
 test('radio groups sit in fieldsets with legends', () => {
   const fieldsets = (html.match(/<fieldset/g) || []).length;
   const legends = (html.match(/<legend/g) || []).length;
-  assert.equal(fieldsets, 3);
-  assert.equal(legends, 3);
+  assert.equal(fieldsets, 4);
+  assert.equal(legends, 4);
 });
 
 test('results announce through one debounced polite live region without noisy visual status regions', () => {
@@ -455,8 +456,8 @@ for (const [fg, bg] of barPairs) {
   });
 }
 
-test('service worker cache name is bumped to v2026-12-27-v4', () => {
-  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-27-v4'"), 'cache version bumped');
+test('service worker cache name is bumped to v2026-12-27-v5', () => {
+  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-27-v5'"), 'cache version bumped');
 });
 
 test('compact print sheet table text is at least 9pt for legibility', () => {
@@ -661,4 +662,63 @@ test('a share link that changes only the fragment is read back through hashchang
 
 test('skip link is a 44 px tall target', () => {
   assert.ok(/\.skip \{[^}]*min-height: 44px/.test(css));
+});
+
+test('stress-test quick buttons are at least 44 px touch targets', () => {
+  assert.ok(/\.stress-quick-btn \{[^}]*min-width: 44px; min-height: 44px/.test(css));
+});
+
+test('stress-test chart bar colors meet WCAG 1.4.11 in light mode', () => {
+  for (const [fg, bg] of [['stress-baseline', 'card'], ['stress-funded', 'card']]) {
+    assert.ok(tokens[fg] && tokens[bg], `${fg} ${bg} defined`);
+    assert.ok(ratio(tokens[fg], tokens[bg]) >= 3.0, `${fg} on ${bg}: ${ratio(tokens[fg], tokens[bg]).toFixed(2)}`);
+  }
+});
+
+test('stress-test chart bar colors meet WCAG 1.4.11 in dark mode', () => {
+  for (const [fg, bg] of [['stress-baseline', 'card'], ['stress-funded', 'card']]) {
+    assert.ok(darkTokens[fg] && darkTokens[bg], `dark ${fg} ${bg} defined`);
+    assert.ok(ratio(darkTokens[fg], darkTokens[bg]) >= 3.0, `dark ${fg} on ${bg}: ${ratio(darkTokens[fg], darkTokens[bg]).toFixed(2)}`);
+  }
+});
+
+test('stress-test module is loaded as a classic deferred script before app.js', () => {
+  const stressPos = html.indexOf('src="js/stress-test.js"');
+  const appPos = html.indexOf('src="js/app.js"');
+  const corePos = html.indexOf('src="js/core.js"');
+  assert.ok(corePos > 0 && stressPos > corePos, 'stress-test.js loads after core.js');
+  assert.ok(appPos > stressPos, 'stress-test.js loads before app.js');
+  assert.ok(html.includes('<script src="js/stress-test.js" defer></script>'));
+});
+
+test('stress-test and equity sections exist in the page with translated headings', () => {
+  assert.ok(html.includes('id="stress-heading"'));
+  assert.ok(html.includes('data-i18n="stress.heading"'));
+  assert.ok(html.includes('id="stress-chart"'));
+  assert.ok(html.includes('id="stress-body"'));
+  assert.ok(html.includes('id="stress-quick-row"'));
+  assert.ok(html.includes('id="equity-heading"'));
+  assert.ok(html.includes('data-i18n="equity.heading"'));
+  assert.ok(html.includes('id="equity-list"'));
+});
+
+test('print sheet includes stress-test and equity line slots', () => {
+  assert.ok(html.includes('id="s-stress-section"'));
+  assert.ok(html.includes('id="s-stress-line"'));
+  assert.ok(html.includes('id="s-equity-line"'));
+});
+
+test('app.js wires the stress-test module into rendering', () => {
+  const app = runtime['js/app.js'];
+  assert.ok(app.includes('window.SchoolAirStressTest'));
+  assert.ok(app.includes('StressTest.computeSmokeEscalation'));
+  assert.ok(app.includes('StressTest.computeEquityCheck'));
+  assert.ok(app.includes('renderStressTest(currentPlan)'));
+  assert.ok(app.includes('renderPrintStress(plan)'));
+});
+
+test('stress-test print styles keep the compact sheet on one page', () => {
+  const print = css.slice(css.indexOf('@media print'));
+  assert.ok(print.includes('.sheet-stress'));
+  assert.ok(print.includes('.sheet[data-plan="compact"] .sheet-stress'));
 });

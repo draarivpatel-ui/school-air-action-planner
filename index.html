@@ -24,6 +24,7 @@
 <link rel="stylesheet" href="styles.css">
 <script src="js/core.js" defer></script>
 <script src="js/budget-curve.js" defer></script>
+<script src="js/stress-test.js" defer></script>
 <script src="js/i18n.js" defer></script>
 <script src="js/app.js" defer></script>
 </head>
@@ -218,6 +219,39 @@
             <p class="visually-hidden" id="curve-readout" role="status" aria-live="polite"></p>
           </section>
 
+          <section class="card stress-card" aria-labelledby="stress-heading">
+            <h2 id="stress-heading" data-i18n="stress.heading">Smoke escalation stress test</h2>
+            <p class="help" data-i18n="stress.help">The exact equipment package from the current plan stays fixed while outdoor PM2.5 rises through four EPA 2024 tiers. Bars compare mean classroom PM2.5 before and after funding at each tier.</p>
+            <div class="stress-chart" id="stress-chart"></div>
+            <p class="pm-error" id="stress-empty" role="alert" hidden data-i18n="stress.noData">Enter valid scenario inputs to see the smoke escalation stress test.</p>
+            <div class="table-wrap" tabindex="0" role="region" data-i18n-aria="stress.tableCaption" aria-label="Student-hours at or below each threshold by smoke tier">
+              <table class="stress-table">
+                <caption class="visually-hidden" data-i18n="stress.tableCaption">Student-hours at or below each threshold by smoke tier</caption>
+                <thead>
+                  <tr>
+                    <th scope="col" data-i18n="stress.colTier">Outdoor tier</th>
+                    <th scope="col" data-i18n="stress.colBaselineGood">Baseline hours at or below 9.0</th>
+                    <th scope="col" data-i18n="stress.colFundedGood">Funded hours at or below 9.0</th>
+                    <th scope="col" data-i18n="stress.colBaselineModerate">Baseline hours at or below 35.4</th>
+                    <th scope="col" data-i18n="stress.colFundedModerate">Funded hours at or below 35.4</th>
+                  </tr>
+                </thead>
+                <tbody id="stress-body"></tbody>
+              </table>
+            </div>
+            <fieldset class="stress-quick">
+              <legend class="visually-hidden" data-i18n="stress.quickLegend">Jump outdoor PM2.5 to a tier</legend>
+              <div class="stress-quick-row" id="stress-quick-row"></div>
+            </fieldset>
+          </section>
+
+          <section class="card equity-card" aria-labelledby="equity-heading">
+            <h2 id="equity-heading" data-i18n="equity.heading">High-sensitivity room equity check</h2>
+            <p class="help" data-i18n="equity.help">The exact optimizer maximizes unweighted student-hours and does not rank medical sensitivity. This check lists nurse office and portable classrooms and the exact marginal cost to fund the cheapest effective intervention for any unfunded room. Read-only guidance; the optimizer result does not change.</p>
+            <ul class="equity-list" id="equity-list"></ul>
+            <p class="help" id="equity-empty" hidden data-i18n="equity.none">No nurse office or portable classrooms are in the inventory.</p>
+          </section>
+
           <section class="card purchases-card" aria-labelledby="purchases-heading">
             <h2 id="purchases-heading" data-i18n="purchases.heading">Ranked purchase plan</h2>
             <div class="table-wrap" tabindex="0" role="region" data-i18n-aria="purchases.scroll" aria-label="Ranked purchase plan table. Scroll horizontally for more columns.">
@@ -310,6 +344,10 @@
   <section class="sheet-curve" id="s-curve-section">
     <h2 data-i18n="curve.printHeading">Budget milestones compared</h2>
     <div id="s-curve-rows"></div>
+  </section>
+  <section class="sheet-stress" id="s-stress-section">
+    <p id="s-stress-line"></p>
+    <p id="s-equity-line"></p>
   </section>
   <section class="sheet-columns">
     <div>

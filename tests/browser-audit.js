@@ -388,6 +388,11 @@ async function auditDesktop(cdp, base) {
   check('desktop: target result is written in text as well as color', await page.eval("document.getElementById('plan-body').textContent.includes('above target')"));
   check('desktop: first next-funding MERV upgrade avoids contradictory one-total wording', await page.eval("document.getElementById('next-list').textContent.includes('Add a MERV 13 filter upgrade in Cafeteria, about $424') && !document.getElementById('next-list').textContent.includes('(1 total)')"));
   check('desktop: print impact line precedes the strict coverage line', await page.eval("(document.getElementById('s-impact').compareDocumentPosition(document.getElementById('s-coverage')) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0"));
+  check('desktop: smoke escalation stress chart renders with accessible SVG', await page.eval("!!document.querySelector('#stress-chart svg title') && !!document.querySelector('#stress-chart svg desc') && document.querySelectorAll('#stress-chart rect').length >= 8"));
+  check('desktop: stress table lists all four EPA tiers', await page.eval("document.querySelectorAll('#stress-body tr').length === 4 && document.getElementById('stress-body').textContent.includes('Very Unhealthy')"));
+  check('desktop: stress quick-test buttons render at 44px with tier labels', await page.eval("document.querySelectorAll('.stress-quick-btn').length === 4 && [...document.querySelectorAll('.stress-quick-btn')].every((b) => b.getBoundingClientRect().height >= 44)"));
+  check('desktop: equity check lists nurse and portable rooms', await page.eval("document.getElementById('equity-list').textContent.includes('Nurse office') && document.getElementById('equity-list').textContent.includes('Portable classroom')"));
+  check('desktop: print sheet includes stress-test and equity lines', await page.eval("!document.getElementById('s-stress-section').hidden && document.getElementById('s-stress-line').textContent.length > 20 && document.getElementById('s-equity-line').textContent.length > 10"));
 
   await page.shot('desktop-en-demo.png', true);
   const pdfEn = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
@@ -402,6 +407,8 @@ async function auditDesktop(cdp, base) {
   check('desktop: Spanish switch keeps the same computed wildfire plan', await page.eval("document.getElementById('m-cost').textContent.includes('1,498') && document.getElementById('m-rooms').textContent.trim() === '4'"));
   check('desktop: verdict text is localized rather than left in English', await page.eval("document.getElementById('verdict-line').textContent.includes('ICA 224') && document.getElementById('verdict-line').textContent.includes('salones financiados')"));
   check('desktop: the unspent remainder sentence is translated', await page.eval("document.getElementById('m-remaining').textContent === 'Quedan $2 del presupuesto de $1,500 sin gastar después de este plan.' && document.getElementById('s-budget').textContent === '$1,498 de $1,500 planificados en el caso de costo Estimación media en 4 salones. Quedan $2 sin gastar.'"));
+  check('desktop: Spanish stress-test heading and table are translated', await page.eval("document.getElementById('stress-heading').textContent.includes('estrés') && document.getElementById('stress-body').textContent.includes('Muy insalubre')"));
+  check('desktop: Spanish equity check is translated', await page.eval("document.getElementById('equity-heading').textContent.includes('equidad') && document.getElementById('equity-list').textContent.length > 20"));
   const pdfEs = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
   writeFileSync(join(OUT, 'action-sheet-es.pdf'), Buffer.from(pdfEs.data, 'base64'));
   const pdfTextEs = Buffer.from(pdfEs.data, 'base64').toString('latin1');
@@ -436,6 +443,14 @@ async function auditDesktop(cdp, base) {
   check('desktop: ROI comparison names MERV and commercial HEPA', await page.eval("document.getElementById('roi-list').textContent.includes('MERV 13') && document.getElementById('roi-list').textContent.includes('HEPA')"));
   check('desktop: next-funding recommendations render', await page.eval("document.getElementById('next-list').textContent.length > 30"));
   check('desktop: next-funding unit count matches the price of one added unit', await page.eval("document.getElementById('next-list').textContent.includes('Add 1 more commercial HEPA unit in Gym (3 total), about $440')"));
+
+  /* Stress-test quick buttons jump the outdoor PM2.5 to a tier live. */
+  await page.click('.stress-quick-btn[data-outdoor-pm25="55.5"]');
+  await waitForAppCompute(page);
+  check('desktop: stress quick-test button jumps outdoor PM2.5 to the USG tier', await page.eval("document.getElementById('pm-number').value === '55.5' && document.getElementById('pm-slider').value === '55.5'"));
+  await page.click('.stress-quick-btn[data-outdoor-pm25=\"148.6\"]');
+  await waitForAppCompute(page);
+  check('desktop: stress quick-test button restores the Very Unhealthy tier', await page.eval("document.getElementById('pm-number').value === '148.6'"));
 
   await page.setInput('#pm-number', '38.2');
   await waitForAppCompute(page);

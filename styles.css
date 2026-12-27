@@ -37,6 +37,9 @@
   --curve-dot: #1d4b5a;
   --curve-knee: #b3461a;
   --curve-active: #962c26;
+  /* Stress-test chart bar colors (WCAG 1.4.11: >= 3:1 against --card in both themes). */
+  --stress-baseline: #8f8268;
+  --stress-funded: #1d4b5a;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --radius: 12px;
@@ -77,6 +80,8 @@
     --curve-dot: #7ab8cc;
     --curve-knee: #e08a5a;
     --curve-active: #d98d82;
+    --stress-baseline: #6b7884;
+    --stress-funded: #7ab8cc;
   }
 }
 
@@ -304,6 +309,33 @@ tbody tr:last-child td { border-bottom: 0; }
 .curve-target-btn { border-color: var(--accent); color: var(--accent); }
 .curve-target-btn:hover { background: var(--sel); }
 
+/* Smoke escalation stress-test chart and table */
+.stress-chart { margin-top: 12px; }
+.stress-svg { display: block; width: 100%; height: auto; }
+.stress-bar-baseline { fill: var(--stress-baseline); }
+.stress-bar-funded { fill: var(--stress-funded); }
+.stress-bar-value { fill: var(--muted); font-size: 11px; font-family: var(--sans); }
+.stress-bar-value-funded { fill: var(--ink); font-weight: 750; }
+.stress-table { min-width: 640px; }
+.stress-table td:not(:first-child), .stress-table th:not(:first-child) { text-align: right; white-space: nowrap; }
+.stress-quick { margin-top: 14px; }
+.stress-quick-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.stress-quick-btn {
+  min-width: 44px; min-height: 44px; padding: 8px 14px;
+  border: 1.5px solid var(--rule-strong); border-radius: 9px;
+  background: var(--card); color: var(--ink); cursor: pointer;
+  font-weight: 650; font-size: 0.92rem; line-height: 1.15;
+}
+.stress-quick-btn:hover { background: var(--sel); border-color: var(--ink); }
+.stress-quick-btn[aria-pressed="true"] {
+  border-color: var(--ink); background: var(--sel); font-weight: 750;
+  box-shadow: inset 0 0 0 1px var(--ink);
+}
+
+/* High-sensitivity room equity check */
+.equity-list { margin: 12px 0 0; padding-left: 1.45rem; display: grid; gap: 8px; }
+.equity-list li { padding-left: 3px; }
+
 .roi-list, .next-list { margin: 12px 0 0; padding-left: 1.45rem; display: grid; gap: 8px; }
 .roi-list li, .next-list li { padding-left: 3px; }
 .roi-list strong, .next-list strong { font-weight: 750; }
@@ -393,6 +425,11 @@ tbody tr:last-child td { border-bottom: 0; }
   .sheet[data-plan="compact"] #s-curve-rows { display: inline; font-size: 7pt; line-height: 1.05; }
   .sheet[data-plan="compact"] .sheet-curve-row { display: inline; font-size: 7pt; margin: 0; }
   .sheet[data-plan="compact"] .sheet-curve-row + .sheet-curve-row::before { content: "  "; }
+  .sheet-stress { margin-top: 2px; break-inside: avoid; }
+  .sheet-stress p { margin: 1px 0; font-size: 8pt; line-height: 1.15; }
+  .sheet[data-plan="compact"] .sheet-stress { margin-top: 1px; }
+  .sheet[data-plan="compact"] .sheet-stress p { display: inline; font-size: 7pt; line-height: 1.05; margin: 0; }
+  .sheet[data-plan="compact"] .sheet-stress p + p::before { content: " "; }
   .sheet-columns { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
   .sheet[data-plan="compact"] .sheet-columns { gap: 8px; }
   .sheet ul { margin: 2px 0 0; padding-left: 1.1rem; }
