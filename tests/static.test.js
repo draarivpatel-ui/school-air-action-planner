@@ -430,6 +430,20 @@ for (const [fg, bg] of borderPairs) {
   });
 }
 
+/* The hazardous badge keeps a dark background in both themes, so its edge token
+   must stay lighter than the badge and still clear 3:1 against the card surface. */
+test('light-mode hazard badge edge clears 3 to 1 against its background and the card (WCAG 1.4.11)', () => {
+  assert.ok(tokens['hazard-edge'] && tokens['hazard-bg'] && tokens.card, 'tokens defined');
+  assert.ok(ratio(tokens['hazard-edge'], tokens['hazard-bg']) >= 3.0, `edge on badge background ${ratio(tokens['hazard-edge'], tokens['hazard-bg']).toFixed(2)}`);
+  assert.ok(ratio(tokens['hazard-edge'], tokens.card) >= 3.0, `edge on card ${ratio(tokens['hazard-edge'], tokens.card).toFixed(2)}`);
+});
+
+test('dark-mode hazard badge edge clears 3 to 1 against its background and the card (WCAG 1.4.11)', () => {
+  assert.ok(darkTokens['hazard-edge'] && darkTokens['hazard-bg'] && darkTokens.card, 'dark tokens defined');
+  assert.ok(ratio(darkTokens['hazard-edge'], darkTokens['hazard-bg']) >= 3.0, `dark edge on badge background ${ratio(darkTokens['hazard-edge'], darkTokens['hazard-bg']).toFixed(2)}`);
+  assert.ok(ratio(darkTokens['hazard-edge'], darkTokens.card) >= 3.0, `dark edge on card ${ratio(darkTokens['hazard-edge'], darkTokens.card).toFixed(2)}`);
+});
+
 /* The Remove button label uses --unhealthy-edge text on the --field background.
    It is bold 16px, which does not qualify as large text, so it needs 4.5:1. */
 test('Remove button text --unhealthy-edge on --field is at least 4.5 to 1 in light mode', () => {
@@ -457,8 +471,8 @@ for (const [fg, bg] of barPairs) {
   });
 }
 
-test('service worker cache name is bumped to v2026-12-27-v6', () => {
-  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-27-v6'"), 'cache version bumped');
+test('service worker cache name is bumped to v2026-12-27-v7', () => {
+  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-27-v7'"), 'cache version bumped');
 });
 
 test('compact print sheet table text is at least 9pt for legibility', () => {

@@ -13,6 +13,7 @@ const { pathToFileURL } = require('node:url');
 
 const ROOT = resolve(join(__dirname, '..'));
 const Core = require(join(ROOT, 'js', 'core.js'));
+const I18n = require(join(ROOT, 'js', 'i18n.js'));
 const UPDATE_ARTIFACTS = process.argv.includes('--update-artifacts');
 const TMP_ROOT = realpathSync(tmpdir());
 const PROFILE = freshTempDir('saap-chrome-');
@@ -413,6 +414,8 @@ async function auditDesktop(cdp, base) {
   check('desktop: Spanish stress-test heading and table are translated', await page.eval("document.getElementById('stress-heading').textContent.includes('estrés') && document.getElementById('stress-body').textContent.includes('Muy insalubre')"));
   check('desktop: Spanish equity check is translated', await page.eval("document.getElementById('equity-heading').textContent.includes('equidad') && document.getElementById('equity-list').textContent.length > 20"));
   check('desktop: Spanish memo preview renders the memo in Spanish', await page.eval("(() => { const el = document.getElementById('memo-preview'); return !el.hidden && el.value.includes('Memorando de propuesta') && el.value.includes('Muy insalubre') && el.value.includes('Plan de compras') && el.value.includes('Límites'); })()"));
+  check('desktop: Spanish switch localizes all eight default room names in the inventory table', await page.eval("(() => { const names = [...document.querySelectorAll('#rooms-body input[data-room-field=\"name\"]')].map((el) => el.value); return names[0] === 'Salón de 3.er grado' && names[1] === 'Salón de 4.to grado' && names[2] === 'Salón portátil A' && names[3] === 'Salón portátil B' && names[4] === 'Enfermería' && names[5] === 'Biblioteca' && names[6] === 'Cafetería' && names[7] === 'Gimnasio'; })()"));
+  check('desktop: Spanish room names reach the plan table, allocation chart, equity notes and memo', await page.eval("(() => { const plan = document.getElementById('plan-body').textContent; const chart = document.getElementById('allocation-chart').textContent; const equity = document.getElementById('equity-list').textContent; const memo = document.getElementById('memo-preview').value; return plan.includes('Salón portátil') && chart.includes('Salón portátil') && equity.includes('Enfermería') && memo.includes('Salón portátil') && !plan.includes('Portable classroom') && !chart.includes('Portable classroom') && !equity.includes('Nurse office') && !memo.includes('Portable classroom') && !memo.includes('Nurse office'); })()"));
   const pdfEs = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
   writeFileSync(join(OUT, 'action-sheet-es.pdf'), Buffer.from(pdfEs.data, 'base64'));
   const pdfTextEs = Buffer.from(pdfEs.data, 'base64').toString('latin1');
@@ -422,6 +425,7 @@ async function auditDesktop(cdp, base) {
   await page.click('#lang-toggle');
   await waitForAppCompute(page);
   check('desktop: switching back restores English', await page.eval("document.documentElement.lang === 'en' && document.querySelector('h1').textContent === 'School Air Action Planner'"));
+  check('desktop: switching back restores the English default room names everywhere', await page.eval("(() => { const names = [...document.querySelectorAll('#rooms-body input[data-room-field=\"name\"]')].map((el) => el.value); return names[0] === 'Grade 3 classroom' && names[4] === 'Nurse office' && document.getElementById('plan-body').textContent.includes('Portable classroom') && document.getElementById('memo-preview').value.includes('Portable classroom'); })()"));
 
   const hit = await page.click('#demo-btn');
   await waitForAppCompute(page);
@@ -489,6 +493,14 @@ async function auditDesktop(cdp, base) {
   await page.setInput('#rooms-body tr:first-child input[data-room-field="name"]', 'Science wing');
   await waitForAppCompute(page);
   check('desktop: renaming a room updates the remove button accessible name', await page.eval("document.querySelector('#rooms-body tr:first-child [data-remove-index]').getAttribute('aria-label').includes('Science wing')"));
+
+  /* A custom room name survives language switches while untouched defaults localize. */
+  await page.click('#lang-toggle');
+  await waitForAppCompute(page);
+  check('desktop: Spanish switch keeps a custom room name and localizes the untouched defaults', await page.eval("(() => { const names = [...document.querySelectorAll('#rooms-body input[data-room-field=\"name\"]')].map((el) => el.value); return names[0] === 'Science wing' && names[1] === 'Salón de 4.to grado' && names[4] === 'Enfermería'; })()"));
+  await page.click('#lang-toggle');
+  await waitForAppCompute(page);
+  check('desktop: switching back keeps the custom name and restores the English defaults', await page.eval("(() => { const names = [...document.querySelectorAll('#rooms-body input[data-room-field=\"name\"]')].map((el) => el.value); return names[0] === 'Science wing' && names[1] === 'Grade 4 classroom' && names[4] === 'Nurse office'; })()"));
 
   await page.click('#add-room-btn');
   await waitForAppCompute(page);
@@ -674,6 +686,7 @@ async function auditLargePrint(cdp, base) {
     { label: '70 character room names and box-fan kits, English', file: 'action-sheet-12room-stress-en.pdf', lang: 'en', options: stress },
     { label: '70 character room names and box-fan kits, Spanish', file: 'action-sheet-12room-es.pdf', lang: 'es', options: stress },
     { label: 'unbreakable room names, Spanish', file: 'action-sheet-12room-unbreakable-es.pdf', lang: 'es', options: { unbreakable: true, allowBoxKits: true, outdoorPm25: 148.6 } },
+    { label: 'localized default room names, Spanish', file: 'action-sheet-12room-localized-es.pdf', lang: 'es', options: { allowBoxKits: true, budget: 6000, outdoorPm25: 148.6 }, localizeEs: true },
   ];
   for (const printCase of cases) {
     const handle = await openPage(cdp);
@@ -682,9 +695,21 @@ async function auditLargePrint(cdp, base) {
     const label = printCase.label;
     try {
       await page.send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-      await page.load(`${base}index.html?largeprint=1#${Core.encodeScenarioHash(twelveRoomScenario(printCase.options), printCase.lang)}`);
+      const scenario = twelveRoomScenario(printCase.options);
+      if (printCase.localizeEs) {
+        /* Encode the link the way a Spanish session creates it: untouched default
+           names already localized, custom extra room names left alone. */
+        for (const room of scenario.rooms) {
+          const key = I18n.defaultRoomKeyForName(room.name);
+          if (key) room.name = I18n.t('es', key);
+        }
+      }
+      await page.load(`${base}index.html?largeprint=1#${Core.encodeScenarioHash(scenario, printCase.lang)}`);
       await waitForAppCompute(page);
       check(`${tag}: twelve rooms are funded (${label})`, await page.eval("document.querySelectorAll('#rooms-body tr').length === 12 && document.getElementById('m-rooms').textContent.trim() === '12'"));
+      if (printCase.localizeEs) {
+        check(`${tag}: the Spanish sheet carries localized default room names (${label})`, await page.eval("(() => { const names = [...document.querySelectorAll('#rooms-body input[data-room-field=\"name\"]')].map((el) => el.value); return names[0] === 'Salón de 3.er grado' && names[4] === 'Enfermería' && names[7] === 'Gimnasio' && document.getElementById('s-plan-body').textContent.includes('Salón'); })()"));
+      }
       const metrics = await printSheetMetrics(page);
       check(`${tag}: the compact sheet is selected and no cell text spills out of its column (${label})`, metrics.plan === 'compact' && metrics.tableRight <= metrics.sheetRight + 1 && metrics.overflowingCells === 0, `sheet ${metrics.plan}, table right ${metrics.tableRight} of ${metrics.sheetRight}, ${metrics.overflowingCells} overflowing cells`);
       check(`${tag}: scope and safety boundaries and the footer note are on the sheet (${label})`, metrics.boundaries.length === 4 && metrics.boundaries.every((text) => text.length > 30) && metrics.footer.length === 2 && metrics.footer.every((text) => text.length > 20));
@@ -730,6 +755,13 @@ async function auditMobile(cdp, base) {
   await layoutChecks(page, 'mobile');
   check('mobile: room inventory uses an internal scroll region rather than page overflow', await page.eval("document.querySelector('.rooms-card .table-wrap').scrollWidth > document.querySelector('.rooms-card .table-wrap').clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
   check('mobile: memo preview renders and memo buttons are enabled', await page.eval("(() => { const el = document.getElementById('memo-preview'); return !el.hidden && el.value.length > 200 && !document.getElementById('memo-copy-btn').disabled && !document.getElementById('memo-csv-btn').disabled; })()"));
+  await page.click('#lang-toggle');
+  await waitForAppCompute(page);
+  check('mobile: Spanish switch localizes the default room names at phone width', await page.eval("(() => { const names = [...document.querySelectorAll('#rooms-body input[data-room-field=\"name\"]')].map((el) => el.value); return document.documentElement.lang === 'es' && names[0] === 'Salón de 3.er grado' && names[4] === 'Enfermería' && document.getElementById('memo-preview').value.includes('Salón portátil') && !document.getElementById('memo-preview').value.includes('Portable classroom'); })()"));
+  await layoutChecks(page, 'mobile-es');
+  await page.click('#lang-toggle');
+  await waitForAppCompute(page);
+  check('mobile: switching back restores the English room names at phone width', await page.eval("(() => { const names = [...document.querySelectorAll('#rooms-body input[data-room-field=\"name\"]')].map((el) => el.value); return document.documentElement.lang === 'en' && names[0] === 'Grade 3 classroom' && names[4] === 'Nurse office'; })()"));
   await page.shot('mobile-en-top.png', false);
   await page.eval("document.getElementById('results').scrollIntoView({ block: 'start' })");
   await page.frame();
@@ -773,6 +805,13 @@ async function auditOffline(cdp, base) {
   }
   check('service worker registers over static HTTP', registered);
   if (registered) {
+    let v7Cached = false;
+    for (let i = 0; i < 60; i += 1) {
+      v7Cached = await page.eval("caches.keys().then((keys) => keys.includes('school-air-action-planner-v2026-12-27-v7'))");
+      if (v7Cached) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    check('service worker precaches under the v7 cache name', v7Cached);
     await page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 1, uploadThroughput: 1 });
     const errorsBefore = page.errors.length;
     try {

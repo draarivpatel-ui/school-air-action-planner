@@ -26,7 +26,9 @@
   --very-bg: #e0d0e6;
   --very-edge: #5f3977;
   --hazard-bg: #5a1d22;
-  --hazard-edge: #3a0f13;
+  /* The hazard edge is lighter than its dark badge background so the border
+     clears 3:1 against both --hazard-bg and the card surface (WCAG 1.4.11). */
+  --hazard-edge: #da5066;
   --hazard-ink: #fff6ef;
   /* Chart bar segment colors (WCAG 1.4.11: >= 3:1 against --card in both themes). */
   --bar-merv: #346c78;

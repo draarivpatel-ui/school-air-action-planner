@@ -333,3 +333,50 @@ test('memo EPA tier categories in Spanish match Core.pm25ToAqi keys', () => {
     assert.ok(memo.includes(categoryEs), `ES memo names ${categoryEs} for tier ${tier.outdoorPm25}`);
   }
 });
+
+test('localized default room names flow into the Spanish memo and procurement CSV and round trip back', () => {
+  /* Simulate the app language switch exactly the way app.js does it: map every
+     untouched default name through the dictionary, leave custom names alone. */
+  const localize = (scenario, lang) => {
+    for (const room of scenario.rooms) {
+      const key = I18n.defaultRoomKeyForName(room.name);
+      if (key) room.name = I18n.t(lang, key);
+    }
+    return scenario;
+  };
+  const scenario = Core.defaultScenario();
+  scenario.rooms[2].name = 'Science wing';
+  localize(scenario, 'es');
+  assert.equal(scenario.rooms[2].name, 'Science wing', 'custom name preserved');
+  assert.equal(scenario.rooms[3].name, 'Salón portátil B');
+  assert.equal(scenario.rooms[4].name, 'Enfermería');
+
+  const plan = Core.planCampus(scenario);
+  const memoEs = MemoBuilder.buildMemoText(plan, 'es', tFor('es'), makeFormatAction('es'));
+  assert.ok(memoEs.includes('Salón portátil'), 'ES memo names the portable rooms in Spanish');
+  assert.ok(memoEs.includes('Enfermería'), 'ES memo names the nurse office in Spanish');
+  assert.ok(memoEs.includes('Science wing'), 'ES memo keeps the custom room name');
+  assert.ok(!memoEs.includes('Portable classroom'), 'ES memo shows no English default names');
+  assert.ok(!memoEs.includes('Nurse office'), 'ES memo shows no English nurse office name');
+
+  const csvEs = MemoBuilder.buildProcurementCsv(plan);
+  assert.ok(csvEs.includes('Salón portátil'), 'procurement CSV carries the Spanish room names');
+  assert.ok(csvEs.includes('Science wing'), 'procurement CSV keeps the custom room name');
+  assert.ok(!csvEs.includes('Portable classroom'), 'procurement CSV shows no English default names');
+
+  // Switching back to English restores the exact original default names.
+  localize(scenario, 'en');
+  assert.deepEqual(scenario.rooms.map((room) => room.name), [
+    'Grade 3 classroom',
+    'Grade 4 classroom',
+    'Science wing',
+    'Portable classroom B',
+    'Nurse office',
+    'Library',
+    'Cafeteria',
+    'Gym',
+  ]);
+  const memoEn = MemoBuilder.buildMemoText(Core.planCampus(scenario), 'en', tFor('en'), makeFormatAction('en'));
+  assert.ok(memoEn.includes('Portable classroom'), 'EN memo restores English default names');
+  assert.ok(memoEn.includes('Science wing'), 'EN memo keeps the custom room name');
+});

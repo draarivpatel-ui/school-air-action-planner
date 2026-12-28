@@ -48,6 +48,14 @@
       'rooms.invalid': 'Room values must stay within the planning bounds. They are corrected when you leave the field.',
       'rooms.limit': 'The inventory holds the maximum of 12 rooms. Remove a room before adding another.',
       'room.defaultName': 'Room {index}',
+      'room.default.grade3': 'Grade 3 classroom',
+      'room.default.grade4': 'Grade 4 classroom',
+      'room.default.portableA': 'Portable classroom A',
+      'room.default.portableB': 'Portable classroom B',
+      'room.default.nurse': 'Nurse office',
+      'room.default.library': 'Library',
+      'room.default.cafeteria': 'Cafeteria',
+      'room.default.gym': 'Gym',
       'table.name': 'Room name',
       'table.type': 'Type',
       'table.area': 'Area ft²',
@@ -113,7 +121,7 @@
       'roi.merv13': 'MERV 13 upgrade',
       'roi.hepa': 'Commercial HEPA unit',
       'roi.box': 'Box-fan filter kit',
-      'roi.row': '{name} in {room} returns {roi} index points per $1,000 at {cost}.',
+      'roi.row': 'in {room} returns {roi} index points per $1,000 at {cost}.',
       'roi.none': 'No positive first-step return is available for this intervention in the current scenario.',
       'purchases.heading': 'Ranked purchase plan',
       'purchases.scroll': 'Ranked purchase plan table. Scroll horizontally for more columns.',
@@ -313,6 +321,14 @@
       'rooms.invalid': 'Los valores de los salones deben permanecer dentro de los límites de planificación. Se corrigen al salir del campo.',
       'rooms.limit': 'El inventario tiene el máximo de 12 salones. Quite un salón antes de agregar otro.',
       'room.defaultName': 'Salón {index}',
+      'room.default.grade3': 'Salón de 3.er grado',
+      'room.default.grade4': 'Salón de 4.to grado',
+      'room.default.portableA': 'Salón portátil A',
+      'room.default.portableB': 'Salón portátil B',
+      'room.default.nurse': 'Enfermería',
+      'room.default.library': 'Biblioteca',
+      'room.default.cafeteria': 'Cafetería',
+      'room.default.gym': 'Gimnasio',
       'table.name': 'Nombre del salón',
       'table.type': 'Tipo',
       'table.area': 'Área ft²',
@@ -378,7 +394,7 @@
       'roi.merv13': 'Actualización MERV 13',
       'roi.hepa': 'Unidad HEPA comercial',
       'roi.box': 'Unidad de filtro con ventilador de caja',
-      'roi.row': '{name} en {room} devuelve {roi} puntos de índice por $1,000 a un costo de {cost}.',
+      'roi.row': 'en {room} devuelve {roi} puntos de índice por $1,000 a un costo de {cost}.',
       'roi.none': 'No hay un primer paso con beneficio positivo para esta intervención en el escenario actual.',
       'purchases.heading': 'Plan de compras por prioridad',
       'purchases.scroll': 'Tabla del plan de compras clasificado. Desplácese horizontalmente para ver más columnas.',
@@ -539,6 +555,22 @@
 
   const LANGS = Object.freeze(['en', 'es']);
 
+  /* The eight demonstration room names are dictionary entries so the untouched
+     default inventory localizes cleanly when the interface language switches.
+     The English values mirror the defaultRooms() names in js/core.js exactly;
+     the core module itself stays language-neutral and unchanged. The key order
+     matches the default room order. */
+  const DEFAULT_ROOM_KEYS = Object.freeze([
+    'room.default.grade3',
+    'room.default.grade4',
+    'room.default.portableA',
+    'room.default.portableB',
+    'room.default.nurse',
+    'room.default.library',
+    'room.default.cafeteria',
+    'room.default.gym',
+  ]);
+
   function normalizeLang(lang) {
     return LANGS.includes(lang) ? lang : 'en';
   }
@@ -560,6 +592,21 @@
     return Object.keys(STRINGS[lang]).sort();
   }
 
+  /* Resolve a room name back to its default-name key when it matches the
+     untouched default in either language, so the app can re-render default
+     names in the active language after a switch. A custom user-typed name
+     matches no default in any language and returns null, so it is never
+     rewritten. */
+  function defaultRoomKeyForName(name) {
+    if (typeof name !== 'string' || name === '') return null;
+    for (const key of DEFAULT_ROOM_KEYS) {
+      for (const lang of LANGS) {
+        if (STRINGS[lang][key] === name) return key;
+      }
+    }
+    return null;
+  }
+
   function fmtNumber(lang, value, digits = 1) {
     return new Intl.NumberFormat(lang === 'es' ? 'es-US' : 'en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(value);
   }
@@ -576,5 +623,5 @@
     return new Intl.NumberFormat(lang === 'es' ? 'es-US' : 'en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
   }
 
-  return { STRINGS, LANGS, normalizeLang, t, keys, fmtNumber, fmtFlexibleNumber, fmtInteger, fmtMoney };
+  return { STRINGS, LANGS, DEFAULT_ROOM_KEYS, normalizeLang, t, keys, defaultRoomKeyForName, fmtNumber, fmtFlexibleNumber, fmtInteger, fmtMoney };
 }));

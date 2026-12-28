@@ -14,6 +14,12 @@
 
   let lang = 'en';
   let scenario = Core.defaultScenario();
+  /* Room objects whose name the user has typed themselves, tracked by object
+     identity. A language switch never rewrites these names, even when a custom
+     name happens to equal a default room name in the other language. Rooms
+     loaded from storage or a share link are fresh objects, so their names
+     localize by dictionary match only. */
+  const customNamedRooms = new Set();
   let currentPlan = null;
   let curveData = null;
   let curveFocusIndex = -1;
@@ -44,7 +50,25 @@
       base.budget = 5000;
       base.costCase = 'mid';
     }
+    localizeScenarioRoomNames(base);
     return base;
+  }
+
+  /* Re-render untouched default room names in the active language. A name that
+     matches a default in either language is dictionary-localized, so switching
+     EN to ES and back restores the exact original names across the room table,
+     charts, ROI, equity notes, memo, print sheet and CSV exports. Custom
+     user-typed names match no default and are preserved verbatim. */
+  function localizeScenarioRoomNames(target) {
+    for (const room of target.rooms) {
+      if (customNamedRooms.has(room)) continue;
+      const key = I18n.defaultRoomKeyForName(room.name);
+      if (key) room.name = I18n.t(lang, key);
+    }
+  }
+
+  function localizeDefaultRoomNames() {
+    localizeScenarioRoomNames(scenario);
   }
 
   function comparableScenario(raw) {
@@ -504,7 +528,6 @@
       strong.textContent = t(`roi.${item.kind}`);
       li.appendChild(strong);
       li.appendChild(document.createTextNode(` ${t('roi.row', {
-        name: '',
         room: item.roomName,
         roi: integer(Math.round(item.roiPer1000)),
         cost: money(item.cost),
@@ -1427,6 +1450,7 @@
     $('memo-csv-btn').addEventListener('click', downloadProcurementCsv);
     $('lang-toggle').addEventListener('click', () => {
       lang = lang === 'en' ? 'es' : 'en';
+      localizeDefaultRoomNames();
       roomRowsKey = '';
       renderNow({ syncControls: false });
     });
@@ -1494,6 +1518,7 @@
       if (!Number.isInteger(index) || !field) return;
       setRoomField(index, field, el.value);
       if (field === 'name') {
+        customNamedRooms.add(scenario.rooms[index]);
         const row = el.closest('tr');
         const remove = row ? row.querySelector('[data-remove-index]') : null;
         if (remove) remove.setAttribute('aria-label', t('aria.removeRoom', { room: el.value.trim() || defaultRoomName(index + 1) }));
@@ -1584,6 +1609,7 @@
       if (decoded.lang) lang = decoded.lang;
       shareLinkBudgetWarning = decoded.budgetWarning || false;
       if (decoded.scenario) scenario = decoded.scenario;
+      localizeDefaultRoomNames();
       roomRowsKey = '';
       renderNow({ syncControls: true });
     });
@@ -1630,6 +1656,7 @@
   function init() {
     if (!Core || !I18n || !BudgetCurve || !StressTest || !MemoBuilder) return;
     loadInitialState();
+    localizeDefaultRoomNames();
     bindEvents();
     renderAll({ syncControls: true });
     registerServiceWorker();

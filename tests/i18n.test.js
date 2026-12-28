@@ -141,3 +141,56 @@ test('default room names and share-link budget warnings localize in both languag
     assert.ok(!/50\s+to\s+65|50\s+al\s+65/.test(filtration), `${lang} must not claim a 50 to 65 percent E1 rating`);
   }
 });
+
+test('all eight default room names localize EN to ES and back without touching core.js', () => {
+  const Core = require('../js/core.js');
+  const defaults = Core.defaultRooms().map((room) => room.name);
+  // The English dictionary values mirror the core default room names exactly.
+  assert.deepEqual(I18n.DEFAULT_ROOM_KEYS.map((key) => I18n.t('en', key)), defaults);
+  const expectedEs = [
+    'Salón de 3.er grado',
+    'Salón de 4.to grado',
+    'Salón portátil A',
+    'Salón portátil B',
+    'Enfermería',
+    'Biblioteca',
+    'Cafetería',
+    'Gimnasio',
+  ];
+  assert.deepEqual(I18n.DEFAULT_ROOM_KEYS.map((key) => I18n.t('es', key)), expectedEs);
+  // Switching EN to ES localizes every untouched default name.
+  const switched = defaults.map((name) => I18n.t('es', I18n.defaultRoomKeyForName(name)));
+  assert.deepEqual(switched, expectedEs);
+  // Switching ES back to EN restores the exact original English names.
+  const restored = switched.map((name) => I18n.t('en', I18n.defaultRoomKeyForName(name)));
+  assert.deepEqual(restored, defaults);
+});
+
+test('custom user-typed room names match no default key and are never rewritten', () => {
+  for (const name of ['Science wing', 'Room 9', 'Salón 9', 'Portable classroom C', 'Music room', 'library', 'Gym annex', 'Nurse office annex', '']) {
+    assert.equal(I18n.defaultRoomKeyForName(name), null, JSON.stringify(name));
+  }
+  assert.equal(I18n.defaultRoomKeyForName(null), null);
+  assert.equal(I18n.defaultRoomKeyForName(undefined), null);
+  assert.equal(I18n.defaultRoomKeyForName(42), null);
+  // Both language forms of a default resolve to the same key, so a switch in
+  // either direction finds it.
+  assert.equal(I18n.defaultRoomKeyForName('Library'), 'room.default.library');
+  assert.equal(I18n.defaultRoomKeyForName('Biblioteca'), 'room.default.library');
+});
+
+test('roi.row carries no vestigial name placeholder in either language', () => {
+  for (const lang of ['en', 'es']) {
+    assert.ok(!I18n.STRINGS[lang]['roi.row'].includes('{name}'), `${lang} roi.row must not keep {name}`);
+    const vars = [...I18n.STRINGS[lang]['roi.row'].matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]).sort();
+    assert.deepEqual(vars, ['cost', 'roi', 'room'], `${lang} roi.row placeholders`);
+  }
+  assert.equal(
+    I18n.t('en', 'roi.row', { room: 'Gym', roi: '17,044', cost: '$440' }),
+    'in Gym returns 17,044 index points per $1,000 at $440.',
+  );
+  assert.equal(
+    I18n.t('es', 'roi.row', { room: 'Gimnasio', roi: '17.044', cost: '$440' }),
+    'en Gimnasio devuelve 17.044 puntos de índice por $1,000 a un costo de $440.',
+  );
+});
