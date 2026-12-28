@@ -384,7 +384,7 @@ async function auditDesktop(cdp, base) {
   })()`));
   check('desktop: funded impact strip gives a concrete before and after', await page.eval("!document.getElementById('impact-strip').hidden && document.getElementById('impact-copy').textContent.includes('77.1 to 32.4') && document.getElementById('impact-copy').textContent.includes('58.0%')"));
   check('desktop: high-cost budget overflow is called out', await page.eval("document.getElementById('m-cost-detail').textContent.includes('exceeds this budget by $874')"));
-  check('desktop: polite live regions are the status line and the curve readout', await page.eval(`document.querySelectorAll('[role="status"]').length === 2 && document.getElementById('status-live') !== null && document.getElementById('curve-readout') !== null`));
+  check('desktop: polite live regions are the status line, curve readout and memo status', await page.eval(`document.querySelectorAll('[role="status"]').length === 3 && document.getElementById('status-live') !== null && document.getElementById('curve-readout') !== null && document.getElementById('memo-status') !== null`));
   check('desktop: target result is written in text as well as color', await page.eval("document.getElementById('plan-body').textContent.includes('above target')"));
   check('desktop: first next-funding MERV upgrade avoids contradictory one-total wording', await page.eval("document.getElementById('next-list').textContent.includes('Add a MERV 13 filter upgrade in Cafeteria, about $424') && !document.getElementById('next-list').textContent.includes('(1 total)')"));
   check('desktop: print impact line precedes the strict coverage line', await page.eval("(document.getElementById('s-impact').compareDocumentPosition(document.getElementById('s-coverage')) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0"));
@@ -393,6 +393,9 @@ async function auditDesktop(cdp, base) {
   check('desktop: stress quick-test buttons render at 44px with tier labels', await page.eval("document.querySelectorAll('.stress-quick-btn').length === 4 && [...document.querySelectorAll('.stress-quick-btn')].every((b) => b.getBoundingClientRect().height >= 44)"));
   check('desktop: equity check lists nurse and portable rooms', await page.eval("document.getElementById('equity-list').textContent.includes('Nurse office') && document.getElementById('equity-list').textContent.includes('Portable classroom')"));
   check('desktop: print sheet includes stress-test and equity lines', await page.eval("!document.getElementById('s-stress-section').hidden && document.getElementById('s-stress-line').textContent.length > 20 && document.getElementById('s-equity-line').textContent.length > 10"));
+  check('desktop: memo preview renders the bilingual board memo in English', await page.eval("(() => { const el = document.getElementById('memo-preview'); return !el.hidden && el.value.includes('School Air Grant Proposal Memo') && el.value.includes('148.6') && el.value.includes('Very Unhealthy') && el.value.includes('Ranked purchase plan') && el.value.includes('Boundaries'); })()"));
+  check('desktop: memo copy and procurement CSV buttons are enabled', await page.eval("!document.getElementById('memo-copy-btn').disabled && !document.getElementById('memo-csv-btn').disabled"));
+  check('desktop: memo preview textarea is readonly', await page.eval("document.getElementById('memo-preview').readOnly === true"));
 
   await page.shot('desktop-en-demo.png', true);
   const pdfEn = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
@@ -409,6 +412,7 @@ async function auditDesktop(cdp, base) {
   check('desktop: the unspent remainder sentence is translated', await page.eval("document.getElementById('m-remaining').textContent === 'Quedan $2 del presupuesto de $1,500 sin gastar después de este plan.' && document.getElementById('s-budget').textContent === '$1,498 de $1,500 planificados en el caso de costo Estimación media en 4 salones. Quedan $2 sin gastar.'"));
   check('desktop: Spanish stress-test heading and table are translated', await page.eval("document.getElementById('stress-heading').textContent.includes('estrés') && document.getElementById('stress-body').textContent.includes('Muy insalubre')"));
   check('desktop: Spanish equity check is translated', await page.eval("document.getElementById('equity-heading').textContent.includes('equidad') && document.getElementById('equity-list').textContent.length > 20"));
+  check('desktop: Spanish memo preview renders the memo in Spanish', await page.eval("(() => { const el = document.getElementById('memo-preview'); return !el.hidden && el.value.includes('Memorando de propuesta') && el.value.includes('Muy insalubre') && el.value.includes('Plan de compras') && el.value.includes('Límites'); })()"));
   const pdfEs = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
   writeFileSync(join(OUT, 'action-sheet-es.pdf'), Buffer.from(pdfEs.data, 'base64'));
   const pdfTextEs = Buffer.from(pdfEs.data, 'base64').toString('latin1');
@@ -544,6 +548,41 @@ async function auditDesktop(cdp, base) {
   check('desktop: CSV export has BOM, distinct exposure names, scenario metadata and honesty caveat', Boolean(csvText && Array.isArray(csvPrefix) && csvPrefix.join(',') === '239,187,191' && csvText.includes('outdoor_pm25_input,38.27') && csvText.includes('outdoor_pm25_aqi_truncated,38.2') && csvText.includes('cost_case') && csvText.includes('raw_exposure_reduction_index') && csvText.includes('threshold_exposure_reduction_index') && csvText.includes('Modeled planning estimates only')), csvText ? `${csvText.length} bytes, prefix ${csvPrefix}` : 'capture empty');
   check('desktop: CSV export uses the expected download name', await page.eval("window.__csvName === 'school-air-budget-plan.csv'"));
   check('desktop: CSV export click produces no page error', page.errors.length === 0, page.errors.join(' | '));
+
+  /* Memo builder: procurement CSV download produces a valid OWASP-safe CSV. */
+  await page.eval(`(() => {
+    window.__memoCsvCapture = '';
+    window.__memoCsvName = '';
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (blob) => {
+      blob.text().then((text) => { window.__memoCsvCapture = text; });
+      return createObjectURL(blob);
+    };
+    const anchorClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function clickCapture() {
+      if (this.download) {
+        window.__memoCsvName = this.download;
+        return undefined;
+      }
+      return anchorClick.call(this);
+    };
+  })()`);
+  await page.click('#memo-csv-btn');
+  await waitForAppCompute(page);
+  let memoCsvText = '';
+  for (let attempt = 0; attempt < 10 && !memoCsvText; attempt += 1) {
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, 120));
+    memoCsvText = await page.eval('window.__memoCsvCapture');
+  }
+  check('desktop: procurement CSV download produces OWASP-safe CSV with BOM', Boolean(memoCsvText && memoCsvText.includes('procurement_sheet') && memoCsvText.includes('section,field,value') && memoCsvText.includes('disclosure,model_caveat,')), memoCsvText ? `${memoCsvText.length} bytes` : 'capture empty');
+  check('desktop: procurement CSV uses the expected download name', await page.eval("window.__memoCsvName === 'school-air-procurement-sheet.csv'"));
+  check('desktop: procurement CSV click produces no page error', page.errors.length === 0, page.errors.join(' | '));
+
+  /* Memo copy button announces through the memo live region. */
+  await page.click('#memo-copy-btn');
+  await waitForAppCompute(page);
+  check('desktop: memo copy button announces through the live region', await page.eval("document.getElementById('memo-status').textContent.length > 0"));
+  check('desktop: memo copy click produces no page error', page.errors.length === 0, page.errors.join(' | '));
 
   const pasted = Core.encodeScenarioHash(twelveRoomScenario({ longNames: true, allowBoxKits: true, budget: 6000, outdoorPm25: 148.6 }), 'es');
   await page.eval(`(() => { location.hash = ${JSON.stringify(pasted)}; })()`);
@@ -690,6 +729,7 @@ async function auditMobile(cdp, base) {
   check('mobile: live Classroom Air Verdict renders above the fold within 844px', mobileVerdict.top < 844 && mobileVerdict.text.includes('4 rooms funded for $1,498'), `top=${mobileVerdict.top}`);
   await layoutChecks(page, 'mobile');
   check('mobile: room inventory uses an internal scroll region rather than page overflow', await page.eval("document.querySelector('.rooms-card .table-wrap').scrollWidth > document.querySelector('.rooms-card .table-wrap').clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
+  check('mobile: memo preview renders and memo buttons are enabled', await page.eval("(() => { const el = document.getElementById('memo-preview'); return !el.hidden && el.value.length > 200 && !document.getElementById('memo-copy-btn').disabled && !document.getElementById('memo-csv-btn').disabled; })()"));
   await page.shot('mobile-en-top.png', false);
   await page.eval("document.getElementById('results').scrollIntoView({ block: 'start' })");
   await page.frame();

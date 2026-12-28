@@ -4,6 +4,7 @@
   const Core = window.SchoolAirCore;
   const BudgetCurve = window.SchoolAirBudgetCurve;
   const StressTest = window.SchoolAirStressTest;
+  const MemoBuilder = window.SchoolAirMemoBuilder;
   const I18n = window.SchoolAirI18n;
   const STORAGE_KEY = 'school-air-action-planner-v2';
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -936,6 +937,73 @@
     }
   }
 
+  /* Board and grant memo builder. Compiles the live plan into a copyable
+     plain-text memo and an OWASP-safe CSV procurement sheet in the active
+     language, reading every number from core.js and stress-test.js. */
+  function renderMemoBuilder(plan) {
+    const preview = $('memo-preview');
+    const empty = $('memo-empty');
+    const copyBtn = $('memo-copy-btn');
+    const csvBtn = $('memo-csv-btn');
+    if (!preview || !empty || !copyBtn || !csvBtn) return;
+    if (!plan.inputValid || !plan.summary || !MemoBuilder) {
+      preview.value = '';
+      preview.hidden = true;
+      empty.hidden = false;
+      copyBtn.disabled = true;
+      csvBtn.disabled = true;
+      return;
+    }
+    const text = MemoBuilder.buildMemoText(plan, lang, t, formatAction);
+    if (!text) {
+      preview.value = '';
+      preview.hidden = true;
+      empty.hidden = false;
+      copyBtn.disabled = true;
+      csvBtn.disabled = true;
+      return;
+    }
+    preview.value = text;
+    preview.hidden = false;
+    empty.hidden = true;
+    copyBtn.disabled = false;
+    csvBtn.disabled = false;
+  }
+
+  function copyMemoToClipboard() {
+    const preview = $('memo-preview');
+    const status = $('memo-status');
+    if (!preview || !preview.value) return;
+    const done = (ok) => {
+      if (status) status.textContent = t(ok ? 'memo.copied' : 'memo.copyFailed');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(preview.value).then(() => done(true), () => {
+        preview.select();
+        done(false);
+      });
+    } else {
+      preview.select();
+      done(false);
+    }
+  }
+
+  function downloadProcurementCsv() {
+    flushScheduledRender();
+    if (!currentPlan || !currentPlan.inputValid || !validBudget(scenario.budget) || !MemoBuilder) return;
+    const csv = MemoBuilder.buildProcurementCsv(currentPlan);
+    if (!csv) return;
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'school-air-procurement-sheet.csv';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 500);
+  }
+
   function renderNext(summary) {
     const list = $('next-list');
     list.textContent = '';
@@ -1292,6 +1360,7 @@
       renderVerdict(currentPlan);
       renderBudgetCurve(currentPlan);
       renderStressTest(currentPlan);
+      renderMemoBuilder(currentPlan);
       persist();
       return;
     }
@@ -1304,6 +1373,7 @@
     renderRoi(currentPlan.summary);
     renderBudgetCurve(currentPlan);
     renderStressTest(currentPlan);
+    renderMemoBuilder(currentPlan);
     renderPlanTable(currentPlan.summary);
     renderNext(currentPlan.summary);
     renderTarget(currentPlan);
@@ -1353,6 +1423,8 @@
       if (!$('print-btn').disabled) window.print();
     });
     $('csv-btn').addEventListener('click', downloadCsv);
+    $('memo-copy-btn').addEventListener('click', copyMemoToClipboard);
+    $('memo-csv-btn').addEventListener('click', downloadProcurementCsv);
     $('lang-toggle').addEventListener('click', () => {
       lang = lang === 'en' ? 'es' : 'en';
       roomRowsKey = '';
@@ -1556,7 +1628,7 @@
   }
 
   function init() {
-    if (!Core || !I18n || !BudgetCurve || !StressTest) return;
+    if (!Core || !I18n || !BudgetCurve || !StressTest || !MemoBuilder) return;
     loadInitialState();
     bindEvents();
     renderAll({ syncControls: true });

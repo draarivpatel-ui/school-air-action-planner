@@ -25,6 +25,7 @@
 <script src="js/core.js" defer></script>
 <script src="js/budget-curve.js" defer></script>
 <script src="js/stress-test.js" defer></script>
+<script src="js/memo-builder.js" defer></script>
 <script src="js/i18n.js" defer></script>
 <script src="js/app.js" defer></script>
 </head>
@@ -250,6 +251,19 @@
             <p class="help" data-i18n="equity.help">The exact optimizer maximizes unweighted student-hours and does not rank medical sensitivity. This check lists nurse office and portable classrooms and the exact marginal cost to fund the cheapest effective intervention for any unfunded room. Read-only guidance; the optimizer result does not change.</p>
             <ul class="equity-list" id="equity-list"></ul>
             <p class="help" id="equity-empty" hidden data-i18n="equity.none">No nurse office or portable classrooms are in the inventory.</p>
+          </section>
+
+          <section class="card memo-card" aria-labelledby="memo-heading">
+            <h2 id="memo-heading" data-i18n="memo.heading">Board and grant memo builder</h2>
+            <p class="help" data-i18n="memo.help">Compiles the live modeled plan into a copyable plain-text memo and a CSV procurement sheet for a school board, PTA or grant application. Every number comes from the exact optimizer, stress test and equity check above. Works in English and Spanish.</p>
+            <label class="visually-hidden" for="memo-preview" data-i18n="memo.previewLabel">Memo preview in the current language</label>
+            <textarea id="memo-preview" class="memo-preview" readonly rows="14"></textarea>
+            <p class="pm-error" id="memo-empty" role="alert" hidden data-i18n="memo.noData">Enter valid scenario inputs to build the memo.</p>
+            <div class="memo-actions">
+              <button type="button" class="secondary" id="memo-copy-btn" data-i18n="memo.copyButton" data-i18n-aria="memo.copyLabel" aria-label="Copy the memo text to the clipboard">Copy memo</button>
+              <button type="button" class="secondary" id="memo-csv-btn" data-i18n="memo.downloadCsv" data-i18n-aria="memo.downloadCsvLabel" aria-label="Download the procurement sheet as a CSV file">Download procurement CSV</button>
+            </div>
+            <p class="visually-hidden" id="memo-status" role="status" aria-live="polite"></p>
           </section>
 
           <section class="card purchases-card" aria-labelledby="purchases-heading">
