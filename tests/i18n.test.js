@@ -79,12 +79,29 @@ test('dynamic verdict and metric-detail copy is dictionary driven in both langua
   const { readFileSync } = require('node:fs');
   const { join } = require('node:path');
   const app = readFileSync(join(__dirname, '..', 'js', 'app.js'), 'utf8');
-  for (const key of ['verdict.line', 'verdict.noFunding', 'verdict.invalid', 'lifecycle.line', 'summary.coverageBefore', 'summary.roomsOf', 'summary.exposureDetail', 'impact.line']) {
+  for (const key of ['verdict.line', 'verdict.noFunding', 'verdict.invalid', 'lifecycle.line', 'summary.coverageBefore', 'summary.roomsOf', 'summary.exposureDetail', 'impact.line', 'summary.coverageUnreachable', 'summary.coverageUnreachableDetail']) {
     assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS.en, key), key);
     assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS.es, key), key);
     assert.ok(app.includes(`t('${key}'`), key);
   }
   assert.ok(!app.includes('rooms funded, ${integer'), 'verdict sentence must not be hardcoded English');
+});
+
+test('summary.exposureDetail leads with the removed index, not a percentage', () => {
+  for (const lang of ['en', 'es']) {
+    const vars = [...I18n.STRINGS[lang]['summary.exposureDetail'].matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]);
+    assert.deepEqual(vars, ['index'], `${lang} summary.exposureDetail must take only {index}`);
+    assert.ok(!I18n.STRINGS[lang]['summary.exposureDetail'].includes('{pct}'), `${lang} must not use {pct}`);
+  }
+});
+
+test('summary.coverageUnreachable keys carry matching before/after placeholders', () => {
+  for (const lang of ['en', 'es']) {
+    const detail = I18n.STRINGS[lang]['summary.coverageUnreachableDetail'];
+    const vars = [...detail.matchAll(/\{([a-zA-Z0-9_]+)\}/g)].map((m) => m[1]).sort();
+    assert.deepEqual(vars, ['after', 'before'], `${lang} coverageUnreachableDetail placeholders`);
+    assert.ok(I18n.STRINGS[lang]['summary.coverageUnreachable'].length > 0, `${lang} heading non-empty`);
+  }
 });
 
 test('no audience meta-talk remains in any translation string', () => {

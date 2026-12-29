@@ -1342,10 +1342,37 @@
     $('m-cost').textContent = money(s.spent);
     $('m-cost-detail').textContent = costRangeCopy(s, plan.scenario.budget, 'summary.costRange');
     $('m-remaining').textContent = remainderCopy(s, plan.scenario.budget);
-    $('m-benefit').textContent = integer(Math.round(s.thresholdBenefit));
-    $('m-benefit-detail').textContent = t('summary.exposureDetail', { pct: number1(s.exposureReductionPct) });
-    $('m-coverage').textContent = `${number1(s.finalCoveragePct)}%`;
-    $('m-coverage-detail').textContent = t('summary.coverageBefore', { pct: number1(s.baselineCoveragePct) });
+
+    // Lead the exposure card with the percentage a principal understands, not the
+    // raw index. The index stays as the detail line for reviewers who want it.
+    $('m-benefit').textContent = `${number1(s.exposureReductionPct)}%`;
+    $('m-benefit-detail').textContent = t('summary.exposureDetail', { index: integer(Math.round(s.thresholdBenefit)) });
+
+    // When the 9.0 target is out of reach at this smoke level (0% before and after),
+    // showing "0.0%" reads as failure. Swap the card to the funded-room PM2.5
+    // reduction, which is the honest story: the air in funded rooms got cleaner.
+    const coverageCard = $('m-coverage').closest('.metric');
+    const coverageHeading = coverageCard ? coverageCard.querySelector('h3') : null;
+    const targetUnreachable = s.finalCoveragePct < 0.05 && s.baselineCoveragePct < 0.05 && s.fundedImpact && s.fundedImpact.reductionPct > 0;
+    if (targetUnreachable) {
+      if (coverageHeading) {
+        coverageHeading.setAttribute('data-i18n', 'summary.coverageUnreachable');
+        coverageHeading.textContent = t('summary.coverageUnreachable');
+      }
+      $('m-coverage').textContent = `${number1(s.fundedImpact.reductionPct)}%`;
+      $('m-coverage-detail').textContent = t('summary.coverageUnreachableDetail', {
+        before: number1(s.fundedImpact.weightedBaselinePm25),
+        after: number1(s.fundedImpact.weightedFinalPm25),
+      });
+    } else {
+      if (coverageHeading) {
+        coverageHeading.setAttribute('data-i18n', 'summary.coverage');
+        coverageHeading.textContent = t('summary.coverage');
+      }
+      $('m-coverage').textContent = `${number1(s.finalCoveragePct)}%`;
+      $('m-coverage-detail').textContent = t('summary.coverageBefore', { pct: number1(s.baselineCoveragePct) });
+    }
+
     $('m-rooms').textContent = integer(s.fundedRooms);
     $('m-rooms-detail').textContent = t('summary.roomsOf', { funded: integer(s.fundedRooms), total: integer(s.rows.length) });
     const statusText = t('status.updated', {

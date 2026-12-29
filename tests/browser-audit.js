@@ -806,13 +806,13 @@ async function auditOffline(cdp, base) {
   }
   check('service worker registers over static HTTP', registered);
   if (registered) {
-    let v8Cached = false;
+    let v9Cached = false;
     for (let i = 0; i < 60; i += 1) {
-      v8Cached = await page.eval("caches.keys().then((keys) => keys.includes('school-air-action-planner-v2026-12-29-v8'))");
-      if (v8Cached) break;
+      v9Cached = await page.eval("caches.keys().then((keys) => keys.includes('school-air-action-planner-v2026-12-29-v9'))");
+      if (v9Cached) break;
       await new Promise((r) => setTimeout(r, 100));
     }
-    check('service worker precaches under the v8 cache name', v8Cached);
+    check('service worker precaches under the v9 cache name', v9Cached);
     await page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 1, uploadThroughput: 1 });
     const errorsBefore = page.errors.length;
     try {
