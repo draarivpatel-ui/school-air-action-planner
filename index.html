@@ -25,6 +25,7 @@
 <script src="js/core.js" defer></script>
 <script src="js/budget-curve.js" defer></script>
 <script src="js/stress-test.js" defer></script>
+<script src="js/smoke-day.js" defer></script>
 <script src="js/memo-builder.js" defer></script>
 <script src="js/i18n.js" defer></script>
 <script src="js/app.js" defer></script>
@@ -298,6 +299,65 @@
               <p class="help" data-i18n="target.fundedGap">The modeled plan prioritizes exposure reduction even when the strict target is out of reach.</p>
             </section>
           </div>
+
+          <section class="card smoke-day-card" id="smoke-day-card" aria-labelledby="smoke-day-heading" hidden>
+            <h2 id="smoke-day-heading" data-i18n="smokeDay.heading">Wildfire smoke day simulator</h2>
+            <div id="smoke-day-content">
+              <fieldset class="smoke-day-scenarios">
+                <legend class="visually-hidden" data-i18n="smokeDay.legend">Outdoor smoke scenario</legend>
+                <label class="seg"><input type="radio" name="smokeday" value="moderate"><span data-i18n="smokeDay.moderate">Moderate smoke · AQI 150</span></label>
+                <label class="seg"><input type="radio" name="smokeday" value="heavy" checked><span data-i18n="smokeDay.heavy">Heavy smoke · AQI 224</span></label>
+                <label class="seg"><input type="radio" name="smokeday" value="severe"><span data-i18n="smokeDay.severe">Severe plume · AQI 300</span></label>
+              </fieldset>
+              <div class="smoke-day-strip">
+                <div class="smoke-day-stat">
+                  <h3 data-i18n="smokeDay.peakHeading">Peak classroom PM2.5</h3>
+                  <strong id="smoke-day-peak"></strong>
+                  <p id="smoke-day-peak-detail"></p>
+                </div>
+                <div class="smoke-day-stat">
+                  <h3 data-i18n="smokeDay.hoursHeading">Student-hours protected</h3>
+                  <strong id="smoke-day-hours"></strong>
+                  <p id="smoke-day-hours-detail"></p>
+                  <p id="smoke-day-hours-good"></p>
+                </div>
+                <div class="smoke-day-stat">
+                  <h3 data-i18n="smokeDay.roomsHeading">Rooms funded</h3>
+                  <strong id="smoke-day-rooms"></strong>
+                  <p id="smoke-day-rooms-funded"></p>
+                  <p id="smoke-day-rooms-unfunded"></p>
+                </div>
+              </div>
+              <div class="smoke-day-room">
+                <label for="smoke-day-room" data-i18n="smokeDay.roomLabel">Rooms in the chart</label>
+                <select id="smoke-day-room"></select>
+              </div>
+              <div class="smoke-day-chart" id="smoke-day-chart"></div>
+              <p class="smoke-day-outdoor" id="smoke-day-outdoor"></p>
+              <div class="table-wrap" tabindex="0" role="region" data-i18n-aria="smokeDay.tableCaption" aria-label="Smoke day results for every room">
+                <table class="smoke-day-table">
+                  <caption class="visually-hidden" data-i18n="smokeDay.tableCaption">Smoke day results for every room</caption>
+                  <thead>
+                    <tr>
+                      <th scope="col" data-i18n="smokeDay.colRoom">Room</th>
+                      <th scope="col" data-i18n="smokeDay.colPlan">Current plan</th>
+                      <th scope="col" data-i18n="smokeDay.colPeakBefore">Peak before</th>
+                      <th scope="col" data-i18n="smokeDay.colPeakAfter">Peak after</th>
+                      <th scope="col" data-i18n="smokeDay.colHoursBefore">Hours at or below 35.4 before</th>
+                      <th scope="col" data-i18n="smokeDay.colHoursAfter">Hours at or below 35.4 after</th>
+                    </tr>
+                  </thead>
+                  <tbody id="smoke-day-body"></tbody>
+                </table>
+              </div>
+              <label class="checkline" for="smoke-day-memo">
+                <input id="smoke-day-memo" type="checkbox">
+                <span data-i18n="smokeDay.memoToggle">Add this smoke day to the board memo</span>
+              </label>
+              <p class="help" data-i18n="smokeDay.note">Modeled with the same room mass balance as the plan, solved over time. Each room starts at its level for clean outdoor air of 9.0 µg/m³ with its equipment already running, then outdoor smoke stays constant. An hour counts only if the room stays at or below 35.4 µg/m³ for the whole hour, so early hours count while smoke is still building indoors. Student-hours are spread evenly across the day. EPA categories are defined for 24-hour averages and are shown here as reference bands. The funded equipment stays fixed at the current plan.</p>
+            </div>
+            <p class="help" id="smoke-day-empty" hidden data-i18n="smokeDay.noData">Add a room with students and hours to run the smoke day.</p>
+          </section>
 
           <section class="card methods" aria-labelledby="methods-heading">
             <h2 id="methods-heading" data-i18n="methods.heading">Transparent planning method</h2>

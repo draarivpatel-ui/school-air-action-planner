@@ -4,6 +4,7 @@
   const Core = window.SchoolAirCore;
   const BudgetCurve = window.SchoolAirBudgetCurve;
   const StressTest = window.SchoolAirStressTest;
+  const SmokeDay = window.SchoolAirSmokeDay;
   const MemoBuilder = window.SchoolAirMemoBuilder;
   const I18n = window.SchoolAirI18n;
   const STORAGE_KEY = 'school-air-action-planner-v2';
@@ -25,6 +26,11 @@
   let curveFocusIndex = -1;
   let stressData = null;
   let equityData = null;
+  let smokeDayData = null;
+  let smokeDayKey = 'heavy';
+  // The scenario.rooms object shown in the smoke day chart, or null for the average.
+  let smokeDayRoom = null;
+  let smokeDayInMemo = false;
   let roomRowsKey = '';
   let hashTimer = 0;
   let statusTimer = 0;
@@ -960,6 +966,223 @@
     }
   }
 
+  /* Wildfire smoke day simulator. The scenario buttons, room picker and memo toggle are
+     local view state: they never change the outdoor input, the plan, the share link or
+     the print sheet. */
+  function smokeDayRoomIndex() {
+    return smokeDayRoom ? scenario.rooms.indexOf(smokeDayRoom) : -1;
+  }
+
+  function smokeDayView(data) {
+    const row = data.rooms[smokeDayRoomIndex()];
+    if (row) {
+      return {
+        label: row.room.name,
+        before: row.before.readings,
+        after: row.after.readings,
+        at: (side, hours) => SmokeDay.pm25At(row[side].course, hours),
+      };
+    }
+    return {
+      label: t(data.groupFunded ? 'smokeDay.groupFunded' : 'smokeDay.groupAll'),
+      before: data.group.before,
+      after: data.group.after,
+      at: (side, hours) => SmokeDay.groupPm25At(data.group.rows, side, hours),
+    };
+  }
+
+  function smokeDayHourLabel(index) {
+    const hour = SmokeDay.START_HOUR + index;
+    return t(hour < 12 ? 'smokeDay.am' : 'smokeDay.pm', { hour: integer(hour > 12 ? hour - 12 : hour) });
+  }
+
+  function renderSmokeDay(plan) {
+    smokeDayData = SmokeDay.computeSmokeDay(plan, smokeDayKey);
+    /* The card is hidden in the page source. A returning visitor can get this page with
+       older cached scripts for one load; those scripts have no text for the card and
+       never reveal it. */
+    $('smoke-day-card').hidden = false;
+    const ready = smokeDayData.inputValid && smokeDayData.group !== null;
+    $('smoke-day-content').hidden = !ready;
+    $('smoke-day-empty').hidden = ready;
+    if (!ready) return;
+    const data = smokeDayData;
+    const list = new Intl.ListFormat(lang === 'es' ? 'es-US' : 'en-US', { style: 'long', type: 'conjunction' });
+    const names = (funded) => list.format(data.rooms.filter((r) => r.funded === funded).map((r) => r.room.name));
+    const hoursBefore = Math.round(data.hoursBefore);
+    const hoursAfter = Math.round(data.hoursAfter);
+
+    for (const input of document.querySelectorAll('input[name="smokeday"]')) input.checked = input.value === smokeDayKey;
+    $('smoke-day-memo').checked = smokeDayInMemo;
+    $('smoke-day-outdoor').textContent = t('smokeDay.outdoor', {
+      pm: number1(data.scenario.outdoorPm25),
+      category: t(`category.${data.outdoor.key}`),
+    });
+    $('smoke-day-peak').textContent = t('smokeDay.peakValue', { before: number1(data.group.peakBefore), after: number1(data.group.peakAfter) });
+    $('smoke-day-peak-detail').textContent = data.groupFunded
+      ? t('smokeDay.peakDetail', { pct: number1(data.group.peakReductionPct) })
+      : t('smokeDay.peakNone');
+    $('smoke-day-hours').textContent = t('smokeDay.hoursValue', { gain: integer(hoursAfter - hoursBefore) });
+    $('smoke-day-hours-detail').textContent = t(data.roomHoursAfter === data.roomHoursBefore ? 'smokeDay.hoursSame' : 'smokeDay.hoursDetail', {
+      before: integer(hoursBefore),
+      after: integer(hoursAfter),
+      total: integer(Math.round(data.totalStudentHours)),
+      roomBefore: integer(data.roomHoursBefore),
+      roomAfter: integer(data.roomHoursAfter),
+      roomTotal: integer(data.totalRoomHours),
+    });
+    $('smoke-day-hours-good').textContent = t('smokeDay.hoursGood', {
+      before: integer(Math.round(data.goodHoursBefore)),
+      after: integer(Math.round(data.goodHoursAfter)),
+    });
+    $('smoke-day-rooms').textContent = t('smokeDay.roomsValue', { funded: integer(data.fundedCount), total: integer(data.rooms.length) });
+    $('smoke-day-rooms-funded').textContent = data.fundedCount > 0 ? t('smokeDay.roomsFunded', { rooms: names(true) }) : '';
+    $('smoke-day-rooms-unfunded').textContent = data.fundedCount < data.rooms.length ? t('smokeDay.roomsUnfunded', { rooms: names(false) }) : '';
+
+    fillSelect($('smoke-day-room'), [
+      { value: 'group', label: t(data.groupFunded ? 'smokeDay.groupFunded' : 'smokeDay.groupAll') },
+      ...data.rooms.map((r, i) => ({ value: String(i), label: r.room.name })),
+    ], smokeDayRoomIndex() >= 0 ? String(smokeDayRoomIndex()) : 'group');
+
+    const body = $('smoke-day-body');
+    body.textContent = '';
+    for (const r of data.rooms) {
+      const tr = document.createElement('tr');
+      const cells = [
+        r.room.name,
+        r.funded ? `${formatAction(r.action)}, ${money(r.cost)}` : t('smokeDay.notFunded'),
+        number1(r.before.peakPm25),
+        number1(r.after.peakPm25),
+        t('smokeDay.hoursOf', { hours: integer(r.before.hoursAtModerate) }),
+        t('smokeDay.hoursOf', { hours: integer(r.after.hoursAtModerate) }),
+      ];
+      for (const text of cells) {
+        const td = document.createElement('td');
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      body.appendChild(tr);
+    }
+    drawSmokeDayChart(data);
+  }
+
+  function drawSmokeDayChart(data) {
+    const host = $('smoke-day-chart');
+    const view = smokeDayView(data);
+    const width = Math.max(280, Math.round(host.clientWidth || 760));
+    host.textContent = '';
+    const narrow = width < 560;
+    const height = narrow ? 320 : 360;
+    const padL = 48;
+    const padR = 14;
+    const padT = 26;
+    const padB = 58;
+    const plotW = width - padL - padR;
+    const plotH = height - padT - padB;
+    /* The axis always reaches past 55.4 so the Unhealthy band stays visible. */
+    const maxPm = Math.max(65, Math.max(...view.before, ...view.after) * 1.12);
+    const xFor = (h) => padL + (h / SmokeDay.DAY_HOURS) * plotW;
+    const yFor = (v) => padT + plotH - (v / maxPm) * plotH;
+    const addText = (parent, attrs, text) => {
+      const el = svgEl('text', attrs);
+      el.textContent = text;
+      parent.appendChild(el);
+    };
+
+    const svg = svgEl('svg', {
+      viewBox: `0 0 ${width} ${height}`,
+      role: 'img',
+      'aria-labelledby': 'smoke-day-chart-title smoke-day-chart-desc',
+      class: 'smoke-day-svg',
+    });
+    const title = svgEl('title', { id: 'smoke-day-chart-title' });
+    title.textContent = t('smokeDay.chartTitle');
+    svg.appendChild(title);
+    const desc = svgEl('desc', { id: 'smoke-day-chart-desc' });
+    desc.textContent = t('smokeDay.chartDesc', {
+      room: view.label,
+      before: view.before.map(number1).join(', '),
+      after: view.after.map(number1).join(', '),
+    });
+    svg.appendChild(desc);
+
+    /* EPA 2024 bands from the core breakpoints. Each name takes the slot in its band that
+       sits furthest from both lines over the stretch the text covers. */
+    const labelHour = narrow ? 2.4 : 3;
+    const nearLines = ['before', 'after'].flatMap((side) => [labelHour, SmokeDay.DAY_HOURS].map((h) => yFor(view.at(side, h))));
+    const bandLabelYs = [];
+    let bandLow = 0;
+    for (const bp of Core.AQI_BREAKPOINTS) {
+      if (bandLow >= maxPm) break;
+      const top = yFor(Math.min(maxPm, bp.highPm));
+      const bottom = yFor(bandLow);
+      svg.appendChild(svgEl('rect', { x: padL, y: top, width: plotW, height: bottom - top, class: `smoke-day-band smoke-day-band-${bp.key}` }));
+      if (bottom - top >= 16) {
+        const slots = [top + 13, (top + bottom) / 2 + 4, bottom - 5];
+        const clearance = (y) => Math.min(...nearLines.map((line) => Math.abs(line - (y - 4))));
+        const y = slots.reduce((best, slot) => (clearance(slot) > clearance(best) ? slot : best));
+        bandLabelYs.push(y);
+        addText(svg, { x: xFor(labelHour), y, class: 'smoke-day-band-label' }, t(`category.${bp.key}`));
+      }
+      if (bp.highPm < maxPm) addText(svg, { x: padL - 6, y: top + 4, class: 'curve-tick-label', 'text-anchor': 'end' }, number1(bp.highPm));
+      bandLow = bp.highPm;
+    }
+    const limitY = yFor(SmokeDay.THRESHOLD_MODERATE);
+    svg.appendChild(svgEl('line', { x1: padL, y1: limitY, x2: padL + plotW, y2: limitY, class: 'smoke-day-limit' }));
+
+    svg.appendChild(svgEl('line', { x1: padL, y1: padT, x2: padL, y2: padT + plotH, class: 'curve-axis' }));
+    svg.appendChild(svgEl('line', { x1: padL, y1: padT + plotH, x2: padL + plotW, y2: padT + plotH, class: 'curve-axis' }));
+    addText(svg, { x: padL - 6, y: padT + plotH + 4, class: 'curve-tick-label', 'text-anchor': 'end' }, '0');
+    addText(svg, { x: 4, y: 14, class: 'curve-axis-title' }, t('smokeDay.yAxis'));
+    for (let h = 0; h <= SmokeDay.DAY_HOURS; h += narrow ? 2 : 1) {
+      const anchor = h === SmokeDay.DAY_HOURS ? 'end' : 'middle';
+      svg.appendChild(svgEl('line', { x1: xFor(h), y1: padT + plotH, x2: xFor(h), y2: padT + plotH + 4, class: 'curve-tick' }));
+      addText(svg, { x: anchor === 'end' ? width - 2 : xFor(h), y: padT + plotH + 18, class: 'curve-tick-label', 'text-anchor': anchor }, smokeDayHourLabel(h));
+    }
+
+    /* Lines follow the exact time solution, sampled every three minutes. */
+    for (const side of ['before', 'after']) {
+      const points = [];
+      for (let i = 0; i <= SmokeDay.DAY_HOURS * 20; i += 1) {
+        points.push(`${xFor(i / 20).toFixed(1)},${yFor(view.at(side, i / 20)).toFixed(1)}`);
+      }
+      svg.appendChild(svgEl('polyline', { points: points.join(' '), fill: 'none', class: `smoke-day-line smoke-day-line-${side}` }));
+      view[side].forEach((value, h) => {
+        svg.appendChild(svgEl('circle', { cx: xFor(h), cy: yFor(value), r: 3.5, class: `smoke-day-dot smoke-day-dot-${side}` }));
+      });
+    }
+    const endBefore = view.before[SmokeDay.DAY_HOURS];
+    const endAfter = view.after[SmokeDay.DAY_HOURS];
+    const endX = padL + plotW - 6;
+    addText(svg, { x: endX, y: yFor(endBefore) - 9, class: 'smoke-day-end', 'text-anchor': 'end' }, number1(endBefore));
+    if (Math.abs(endBefore - endAfter) >= 0.05) {
+      /* The funded value sits below its line unless a band name or the axis is there. */
+      const below = yFor(endAfter) + 19;
+      const above = yFor(endAfter) - 9;
+      const belowClear = below < padT + plotH - 2 && bandLabelYs.every((y) => Math.abs(y - below) >= 15);
+      const aboveClear = above - yFor(endBefore) >= 8;
+      addText(svg, { x: endX, y: belowClear || !aboveClear ? below : above, class: 'smoke-day-end', 'text-anchor': 'end' }, number1(endAfter));
+    }
+
+    let legendX = narrow ? 4 : padL;
+    for (const side of ['before', 'after']) {
+      svg.appendChild(svgEl('line', { x1: legendX, y1: height - 13, x2: legendX + 24, y2: height - 13, class: `smoke-day-line smoke-day-line-${side}` }));
+      addText(svg, { x: legendX + 30, y: height - 9, class: 'smoke-day-legend' }, t(`smokeDay.${side}`));
+      legendX += narrow ? Math.floor(width / 2) : 190;
+    }
+    host.appendChild(svg);
+  }
+
+  function announceSmokeDay() {
+    if (!smokeDayData || !smokeDayData.inputValid || !smokeDayData.group) return;
+    announceStatus(t('smokeDay.announce', {
+      scenario: t(`smokeDay.${smokeDayKey}`),
+      before: number1(smokeDayData.group.peakBefore),
+      after: number1(smokeDayData.group.peakAfter),
+      hours: integer(Math.round(smokeDayData.hoursAfter)),
+    }));
+  }
+
   /* Board and grant memo builder. Compiles the live plan into a copyable
      plain-text memo and an OWASP-safe CSV procurement sheet in the active
      language, reading every number from core.js and stress-test.js. */
@@ -977,7 +1200,7 @@
       csvBtn.disabled = true;
       return;
     }
-    const text = MemoBuilder.buildMemoText(plan, lang, t, formatAction);
+    const text = MemoBuilder.buildMemoText(plan, lang, t, formatAction, smokeDayInMemo ? smokeDayData : null);
     if (!text) {
       preview.value = '';
       preview.hidden = true;
@@ -1383,6 +1606,7 @@
       renderVerdict(currentPlan);
       renderBudgetCurve(currentPlan);
       renderStressTest(currentPlan);
+      smokeDayData = null;
       renderMemoBuilder(currentPlan);
       persist();
       return;
@@ -1396,6 +1620,7 @@
     renderRoi(currentPlan.summary);
     renderBudgetCurve(currentPlan);
     renderStressTest(currentPlan);
+    renderSmokeDay(currentPlan);
     renderMemoBuilder(currentPlan);
     renderPlanTable(currentPlan.summary);
     renderNext(currentPlan.summary);
@@ -1448,6 +1673,25 @@
     $('csv-btn').addEventListener('click', downloadCsv);
     $('memo-copy-btn').addEventListener('click', copyMemoToClipboard);
     $('memo-csv-btn').addEventListener('click', downloadProcurementCsv);
+    for (const input of document.querySelectorAll('input[name="smokeday"]')) {
+      input.addEventListener('change', (event) => {
+        flushScheduledRender();
+        smokeDayKey = event.target.value;
+        renderSmokeDay(currentPlan);
+        renderMemoBuilder(currentPlan);
+        announceSmokeDay();
+      });
+    }
+    $('smoke-day-room').addEventListener('change', (event) => {
+      smokeDayRoom = scenario.rooms[Number(event.target.value)] || null;
+      drawSmokeDayChart(smokeDayData);
+    });
+    $('smoke-day-memo').addEventListener('change', (event) => {
+      smokeDayInMemo = event.target.checked;
+      flushScheduledRender();
+      renderMemoBuilder(currentPlan);
+      $('memo-status').textContent = t(smokeDayInMemo ? 'smokeDay.memoAdded' : 'smokeDay.memoRemoved');
+    });
     $('lang-toggle').addEventListener('click', () => {
       lang = lang === 'en' ? 'es' : 'en';
       localizeDefaultRoomNames();
@@ -1620,6 +1864,7 @@
           renderAllocationChart(currentPlan.summary);
           if (curveData && curveData.points.length) drawCurveChart(curveData, scenario.budget);
           if (stressData && stressData.tiers.length) drawStressChart(stressData);
+          if (smokeDayData && smokeDayData.group) drawSmokeDayChart(smokeDayData);
         }
       }, 120);
     });
@@ -1654,7 +1899,7 @@
   }
 
   function init() {
-    if (!Core || !I18n || !BudgetCurve || !StressTest || !MemoBuilder) return;
+    if (!Core || !I18n || !BudgetCurve || !StressTest || !SmokeDay || !MemoBuilder) return;
     loadInitialState();
     localizeDefaultRoomNames();
     bindEvents();

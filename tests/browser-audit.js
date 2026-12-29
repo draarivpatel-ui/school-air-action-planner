@@ -14,6 +14,7 @@ const { pathToFileURL } = require('node:url');
 const ROOT = resolve(join(__dirname, '..'));
 const Core = require(join(ROOT, 'js', 'core.js'));
 const I18n = require(join(ROOT, 'js', 'i18n.js'));
+const SmokeDay = require(join(ROOT, 'js', 'smoke-day.js'));
 const UPDATE_ARTIFACTS = process.argv.includes('--update-artifacts');
 const TMP_ROOT = realpathSync(tmpdir());
 const PROFILE = freshTempDir('saap-chrome-');
@@ -805,13 +806,13 @@ async function auditOffline(cdp, base) {
   }
   check('service worker registers over static HTTP', registered);
   if (registered) {
-    let v7Cached = false;
+    let v8Cached = false;
     for (let i = 0; i < 60; i += 1) {
-      v7Cached = await page.eval("caches.keys().then((keys) => keys.includes('school-air-action-planner-v2026-12-27-v7'))");
-      if (v7Cached) break;
+      v8Cached = await page.eval("caches.keys().then((keys) => keys.includes('school-air-action-planner-v2026-12-29-v8'))");
+      if (v8Cached) break;
       await new Promise((r) => setTimeout(r, 100));
     }
-    check('service worker precaches under the v7 cache name', v7Cached);
+    check('service worker precaches under the v8 cache name', v8Cached);
     await page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 1, uploadThroughput: 1 });
     const errorsBefore = page.errors.length;
     try {
@@ -846,11 +847,107 @@ async function auditDarkMode(cdp, base) {
   await closePage(cdp, handle);
 }
 
+/* Smoke day simulator: every scenario in both languages at desktop and phone size, with
+   each number compared against smoke-day.js, plus proof that the panel never changes the
+   plan, the default memo, the share link or the one-page proposal. */
+async function auditSmokeDay(cdp, base) {
+  const plan = Core.planCampus(Core.defaultScenario());
+  const untouched = `JSON.stringify([
+    document.getElementById('verdict-line').textContent, document.getElementById('plan-body').textContent,
+    document.getElementById('stress-body').textContent, document.getElementById('memo-preview').value,
+    document.getElementById('sheet').textContent, document.getElementById('pm-number').value, location.hash])`;
+  const svgState = `(() => {
+    const svg = document.querySelector('#smoke-day-chart svg');
+    const frame = svg.getBoundingClientRect();
+    const texts = [...svg.querySelectorAll('text')].map((el) => ({ text: el.textContent, r: el.getBoundingClientRect() }));
+    const out = texts.filter(({ r }) => r.left < frame.left - 0.5 || r.right > frame.right + 0.5 || r.top < frame.top - 0.5 || r.bottom > frame.bottom + 0.5).map((x) => x.text);
+    const hits = [];
+    texts.forEach((a, i) => texts.slice(i + 1).forEach((b) => {
+      if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 2 && b.r.top < a.r.bottom - 2) hits.push(a.text + ' / ' + b.text);
+    }));
+    return { out, hits, title: !!svg.querySelector('title').textContent, desc: svg.querySelector('desc').textContent, bands: svg.querySelectorAll('.smoke-day-band').length, limit: !!svg.querySelector('.smoke-day-limit') };
+  })()`;
+  const cardShot = async (page, file) => {
+    const clip = await page.eval("(() => { const r = document.querySelector('.smoke-day-card').getBoundingClientRect(); return { x: r.left + scrollX, y: r.top + scrollY, width: r.width, height: r.height, scale: 1 }; })()");
+    const shot = await page.send('Page.captureScreenshot', { format: 'png', clip, captureBeyondViewport: true });
+    writeFileSync(join(OUT, file), Buffer.from(shot.data, 'base64'));
+  };
+  const views = [
+    { tag: 'desktop', width: 1280, height: 800, mobile: false, scheme: 'light' },
+    { tag: 'mobile', width: 390, height: 844, mobile: true, scheme: 'light' },
+    { tag: 'dark mobile', width: 390, height: 844, mobile: true, scheme: 'dark' },
+  ];
+  /* Each view has its own isolated browser context, so the three run side by side. */
+  await Promise.all(views.map(async (view) => {
+    const handle = await openPage(cdp);
+    const { page } = handle;
+    await page.send('Emulation.setDeviceMetricsOverride', { width: view.width, height: view.height, deviceScaleFactor: 1, mobile: view.mobile });
+    await page.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: view.scheme }] });
+    await page.load(`${base}index.html?smokeday=${view.tag.replace(' ', '-')}`);
+    await waitForAppCompute(page);
+    for (const lang of ['en', 'es']) {
+      const tag = `smoke day ${view.tag} ${lang}`;
+      if (lang === 'es') await page.click('#lang-toggle');
+      await waitForAppCompute(page);
+      const before = await page.eval(untouched);
+      for (const key of ['moderate', 'severe', 'heavy']) {
+        const day = SmokeDay.computeSmokeDay(plan, key);
+        const n = (value) => I18n.fmtNumber(lang, value, 1);
+        const int = (value) => I18n.fmtInteger(lang, Math.round(value));
+        await page.click(`input[name="smokeday"][value="${key}"]`);
+        const seen = await page.eval(`(() => { const text = (id) => document.getElementById(id).textContent;
+          return { checked: document.querySelector('input[name="smokeday"]:checked').value, peak: text('smoke-day-peak'), gain: text('smoke-day-hours'), detail: text('smoke-day-hours-detail'), good: text('smoke-day-hours-good'), rooms: text('smoke-day-rooms'), outdoor: text('smoke-day-outdoor'), rows: document.querySelectorAll('#smoke-day-body tr').length }; })()`);
+        check(`${tag} ${key}: panel shows the exact model numbers`, seen.checked === key
+          && seen.peak === I18n.t(lang, 'smokeDay.peakValue', { before: n(day.group.peakBefore), after: n(day.group.peakAfter) })
+          && seen.gain === `+${int(Math.round(day.hoursAfter) - Math.round(day.hoursBefore))}`
+          && seen.detail.includes(int(day.hoursAfter)) && seen.detail.includes(int(day.totalStudentHours))
+          && seen.good.includes(int(day.goodHoursAfter)) && seen.rooms.startsWith('4 ') && seen.rows === 8
+          && seen.outdoor.includes(I18n.t(lang, `category.${day.outdoor.key}`)), `${seen.peak}, ${seen.gain}, ${seen.detail}`);
+        const svg = await page.eval(svgState);
+        check(`${tag} ${key}: chart has bands, the 35.4 line and no clipped or overlapping text`, svg.title && svg.bands >= 4 && svg.limit
+          && svg.desc.includes(day.group.after.map(n).join(', ')) && svg.out.length === 0 && svg.hits.length === 0, [...svg.out, ...svg.hits].join('; '));
+        const overflow = await overflowState(page);
+        check(`${tag} ${key}: zero horizontal overflow`, overflow.pass && overflow.bad.length === 0, overflow.bad.join(', '));
+        await cardShot(page, `smoke-day-${view.tag.replace(' ', '-')}-${lang}-${key}.png`);
+        if (view.tag === 'desktop' && lang === 'en' && key === 'heavy') await cardShot(page, 'smoke-day-en.png');
+      }
+      check(`${tag}: scenarios leave the plan, stress table, memo, proposal and share link unchanged`, await page.eval(untouched) === before);
+
+      await page.eval(`(() => { const el = document.getElementById('smoke-day-room'); el.value = '2'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+      const roomSvg = await page.eval(svgState);
+      const portable = SmokeDay.computeSmokeDay(plan, 'heavy').rooms[2];
+      check(`${tag}: the room picker charts one room`, roomSvg.desc.startsWith(I18n.t(lang, 'room.default.portableA'))
+        && roomSvg.desc.includes(portable.after.readings.map((v) => I18n.fmtNumber(lang, v, 1)).join(', ')) && roomSvg.out.length === 0 && roomSvg.hits.length === 0, [...roomSvg.out, ...roomSvg.hits].join('; '));
+
+      const heading = I18n.t(lang, 'memo.smokeHeading');
+      const plainMemo = await page.eval("document.getElementById('memo-preview').value");
+      await page.click('#smoke-day-memo');
+      const fullMemo = await page.eval("document.getElementById('memo-preview').value");
+      check(`${tag}: the memo toggle adds the smoke day paragraph and announces it`, !plainMemo.includes(heading) && fullMemo.includes(heading) && fullMemo.includes('425')
+        && await page.eval(`document.getElementById('memo-status').textContent === ${JSON.stringify(I18n.t(lang, 'smokeDay.memoAdded'))}`));
+      const pdf = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
+      const pages = (Buffer.from(pdf.data, 'base64').toString('latin1').match(/\/Type\s*\/Page[^s]/g) || []).length;
+      check(`${tag}: the proposal still prints on one US Letter page with the memo paragraph on`, pages === 1, `${pages} pages`);
+      await page.click('#smoke-day-memo');
+      check(`${tag}: turning the toggle off restores the original memo`, await page.eval("document.getElementById('memo-preview').value") === plainMemo);
+      await page.eval(`(() => { const el = document.getElementById('smoke-day-room'); el.value = 'group'; el.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+    }
+    await page.setInput('#budget-input', '0');
+    await waitForAppCompute(page);
+    const none = await page.eval(svgState);
+    check(`smoke day ${view.tag}: a zero budget is explained without broken numbers`, await page.eval(`document.getElementById('smoke-day-peak-detail').textContent === ${JSON.stringify(I18n.t('es', 'smokeDay.peakNone'))} && !/NaN|Infinity/.test(document.querySelector('.smoke-day-card').textContent)`) && none.out.length === 0 && none.hits.length === 0, none.hits.join('; '));
+    check(`smoke day ${view.tag}: zero console and page errors`, page.errors.length === 0, page.errors.join(' | '));
+    const foreign = page.requests.filter((u) => !u.startsWith(base) && !u.startsWith('data:') && !u.startsWith('blob:'));
+    check(`smoke day ${view.tag}: zero requests leave the local origin`, foreign.length === 0, foreign.join(', '));
+    await closePage(cdp, handle);
+  }));
+}
+
 function copyArtifacts() {
   if (!UPDATE_ARTIFACTS) return;
   const dest = join(ROOT, 'docs', 'evidence');
   mkdirSync(dest, { recursive: true });
-  for (const file of ['desktop-en-demo.png', 'desktop-es-demo.png', 'mobile-en-top.png', 'mobile-en-results.png', 'action-sheet-en.pdf', 'action-sheet-es.pdf', 'action-sheet-12room-en.pdf', 'action-sheet-12room-es.pdf']) {
+  for (const file of ['desktop-en-demo.png', 'desktop-es-demo.png', 'mobile-en-top.png', 'mobile-en-results.png', 'smoke-day-en.png', 'action-sheet-en.pdf', 'action-sheet-es.pdf', 'action-sheet-12room-en.pdf', 'action-sheet-12room-es.pdf']) {
     const src = join(OUT, file);
     if (existsSync(src)) copyFileSync(src, join(dest, file));
   }
@@ -866,13 +963,13 @@ function copyArtifacts() {
     const base = `http://127.0.0.1:${port}/`;
     const ws = await launchChrome();
     const cdp = await Cdp.connect(ws);
-    await auditDesktop(cdp, base);
-    await auditLargePrint(cdp, base);
-    await auditTargetRounding(cdp, base);
-    await auditMobile(cdp, base);
-    await auditDarkMode(cdp, base);
-    await auditFileUrl(cdp);
-    await auditOffline(cdp, base);
+    /* Sections use isolated browser contexts, so independent groups share one browser. */
+    await Promise.all([
+      auditDesktop(cdp, base),
+      auditLargePrint(cdp, base).then(() => auditTargetRounding(cdp, base)),
+      auditMobile(cdp, base).then(() => auditDarkMode(cdp, base)).then(() => auditFileUrl(cdp)).then(() => auditOffline(cdp, base)),
+      auditSmokeDay(cdp, base),
+    ]);
   } catch (error) {
     failed = true;
     console.error(`AUDIT ERROR  ${error && error.stack ? error.stack : error}`);

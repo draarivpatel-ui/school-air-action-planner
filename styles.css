@@ -338,6 +338,39 @@ tbody tr:last-child td { border-bottom: 0; }
 .equity-list { margin: 12px 0 0; padding-left: 1.45rem; display: grid; gap: 8px; }
 .equity-list li { padding-left: 3px; }
 
+/* Wildfire smoke day simulator */
+.smoke-day-scenarios { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.smoke-day-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px; margin-top: 16px; padding: 14px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.smoke-day-stat { min-width: 0; display: grid; gap: 5px; align-content: start; }
+.smoke-day-stat h3 { font-family: var(--sans); font-size: 0.86rem; font-weight: 700; color: var(--muted); }
+.smoke-day-stat strong { font-family: var(--serif); font-size: 1.5rem; line-height: 1.1; }
+.smoke-day-stat p { font-size: 0.86rem; line-height: 1.35; overflow-wrap: anywhere; }
+.smoke-day-room { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 16px; }
+.smoke-day-room label { font-weight: 650; }
+.smoke-day-room select { max-width: 100%; min-height: 44px; border: 1.5px solid var(--rule-strong); border-radius: 9px; background: var(--field); padding: 7px 10px; }
+.smoke-day-chart { margin-top: 12px; }
+.smoke-day-svg { display: block; width: 100%; height: auto; }
+.smoke-day-band-good { fill: var(--good-bg); }
+.smoke-day-band-moderate { fill: var(--moderate-bg); }
+.smoke-day-band-usg { fill: var(--usg-bg); }
+.smoke-day-band-unhealthy { fill: var(--unhealthy-bg); }
+.smoke-day-band-very_unhealthy { fill: var(--very-bg); }
+.smoke-day-band-hazardous { fill: var(--hazard-bg); }
+.smoke-day-band-label { fill: var(--ink); font-size: 11px; font-family: var(--sans); }
+.smoke-day-limit { stroke: var(--usg-edge); stroke-width: 1.5; }
+.smoke-day-line { stroke-width: 3; stroke-linejoin: round; }
+.smoke-day-line-before { stroke: var(--ink); stroke-dasharray: 7 4; }
+.smoke-day-line-after { stroke: var(--accent); }
+.smoke-day-dot-before { fill: var(--ink); }
+.smoke-day-dot-after { fill: var(--accent); }
+.smoke-day-end { fill: var(--ink); font-size: 14px; font-weight: 750; font-family: var(--sans); }
+.smoke-day-legend { fill: var(--ink); font-size: 12px; font-family: var(--sans); }
+.smoke-day-outdoor { margin: 6px 0 14px; font-size: 0.92rem; }
+.smoke-day-table { min-width: 700px; }
+.smoke-day-table th { white-space: normal; }
+.smoke-day-table td:nth-child(n+3), .smoke-day-table th:nth-child(n+3) { text-align: right; white-space: nowrap; }
+.smoke-day-table th:nth-child(n+5) { white-space: normal; }
+
 /* Board and grant memo builder */
 .memo-preview {
   display: block; width: 100%; margin-top: 12px; padding: 12px 14px;
@@ -379,7 +412,7 @@ tbody tr:last-child td { border-bottom: 0; }
   .presets { flex-basis: 100%; }
   .controls { grid-template-columns: 1fr; }
   .section-head { flex-direction: column; }
-  .summary-grid, .two-col { grid-template-columns: 1fr; }
+  .summary-grid, .two-col, .smoke-day-strip { grid-template-columns: 1fr; }
   .aqi-layout { grid-template-columns: 1fr; }
   .aqi-block { max-width: 260px; }
   .card { padding: 15px; }

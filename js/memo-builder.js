@@ -43,9 +43,11 @@
   /* Build the memo as an array of plain-text lines. The caller supplies a
      translate function t(key, vars) bound to the target language and a
      formatAction(action) callback that renders a funded action in that language,
-     so this module stays free of DOM and dictionary knowledge. Returns null
-     when the plan is invalid so the caller can hide the export. */
-  function buildMemoLines(rawPlan, lang, t, formatAction) {
+     so this module stays free of DOM and dictionary knowledge. The optional
+     smokeDay argument is a smoke-day.js result; without it the memo text is
+     unchanged. Returns null when the plan is invalid so the caller can hide
+     the export. */
+  function buildMemoLines(rawPlan, lang, t, formatAction, smokeDay) {
     const plan = resolvePlan(rawPlan);
     if (!plan.inputValid || !plan.summary) return null;
     const s = plan.summary;
@@ -168,6 +170,29 @@
       }
     }
 
+    /* Optional smoke day paragraph, read directly from smoke-day.js. */
+    if (smokeDay && smokeDay.inputValid && smokeDay.group) {
+      lines.push(t('memo.smokeHeading'));
+      if (smokeDay.groupFunded) {
+        lines.push(t('memo.smokePeak', {
+          pm: num1(smokeDay.scenario.outdoorPm25),
+          aqi: String(smokeDay.outdoor.aqi),
+          category: t(`category.${smokeDay.outdoor.key}`),
+          before: num1(smokeDay.group.peakBefore),
+          after: num1(smokeDay.group.peakAfter),
+        }));
+      } else {
+        lines.push(t('memo.noPurchases'));
+      }
+      lines.push(t('memo.smokeHours', {
+        rooms: int(smokeDay.rooms.length),
+        before: int(smokeDay.hoursBefore),
+        after: int(smokeDay.hoursAfter),
+        total: int(smokeDay.totalStudentHours),
+      }));
+      lines.push('');
+    }
+
     /* Boundaries: explicit demonstration-planning disclosure, zero invented claims. */
     lines.push(t('memo.boundariesHeading'));
     lines.push(`- ${t('honesty.model')}`);
@@ -179,8 +204,8 @@
   }
 
   /* Join memo lines into a single plain-text block with Unix newlines. */
-  function buildMemoText(rawPlan, lang, t, formatAction) {
-    const lines = buildMemoLines(rawPlan, lang, t, formatAction);
+  function buildMemoText(rawPlan, lang, t, formatAction, smokeDay) {
+    const lines = buildMemoLines(rawPlan, lang, t, formatAction, smokeDay);
     if (!lines) return '';
     return `${lines.join('\n')}\n`;
   }
