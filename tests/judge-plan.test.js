@@ -65,7 +65,7 @@ test('judge brief discloses AI assistance and honest limitations', () => {
 });
 
 test('judge brief states the test count and accessibility conformance', () => {
-  assert.ok(JUDGE_BRIEF.includes('401'), 'names the Node test count');
+  assert.ok(JUDGE_BRIEF.includes('402'), 'names the Node test count');
   assert.ok(/WCAG 2\.1 AA/i.test(JUDGE_BRIEF), 'names WCAG conformance');
 });
 
@@ -153,6 +153,22 @@ test('default plan still produces the protected spoken numbers', () => {
   assert.ok(Math.abs(s.fundedImpact.weightedBaselinePm25 - 77.1) < 0.05, 'baseline 77.1');
   assert.ok(Math.abs(s.fundedImpact.weightedFinalPm25 - 32.4) < 0.05, 'final 32.4');
   assert.ok(Math.abs(s.fundedImpact.reductionPct - 58.0) < 0.05, 'reduction 58.0%');
+});
+
+test('README unspent example matches the live engine remainder', () => {
+  const Core = require('../js/core.js');
+  const plan = Core.planCampus(Core.defaultScenario());
+  const remaining = plan.summary.remaining;
+  const budget = plan.scenario.budget;
+  const fmt = (n) => `$${n.toLocaleString('en-US')}`;
+  // The README feature list gives a concrete unspent example; it must match the engine.
+  assert.ok(
+    README.includes(`for example \`${fmt(remaining)}\` of the \`${fmt(budget)}\` demonstration budget`),
+    `README must state \`${fmt(remaining)}\` of the \`${fmt(budget)}\` as the unspent example, matching the engine`
+  );
+  // The stale $180 figure must not appear anywhere as an unspent amount.
+  assert.ok(!README.includes('`$180`'), 'README must not contain the stale $180 unspent figure');
+  assert.ok(!README.includes('$1,320'), 'README must not contain the stale $1,320 spent figure');
 });
 
 test('budget optimizer invariant: spent never exceeds budget', () => {

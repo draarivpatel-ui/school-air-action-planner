@@ -34,7 +34,7 @@ The tool solves an exact optimization problem: given the budget, which combinati
 ## Feasibility
 
 - Zero dependencies, zero build step, zero cost to host. The entire app is static files on any web host or even a USB stick.
-- 401 automated tests verify the physics, optimizer, accessibility, privacy, and bilingual parity.
+- 402 automated tests verify the physics, optimizer, accessibility, privacy, and bilingual parity.
 - Works offline after first load via a service worker. No user data leaves the device.
 
 ## Honest limitations
@@ -45,7 +45,7 @@ The tool solves an exact optimization problem: given the budget, which combinati
 
 ## Verification
 
-- 401 of 401 Node tests pass (physics, optimizer, CSV safety, i18n parity, accessibility, privacy)
+- 402 of 402 Node tests pass (physics, optimizer, CSV safety, i18n parity, accessibility, privacy)
 - 258 of 258 headless browser checks pass (desktop, mobile, print, offline, dark mode)
 - WCAG 2.1 AA contrast in light and dark modes
 - OWASP CSV formula-injection neutralization on all exports
