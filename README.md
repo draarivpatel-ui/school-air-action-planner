@@ -133,7 +133,7 @@ What it does not do:
 
 ## AI assistance disclosure
 
-AI coding tools wrote most of the code and tests under Aariv's direction. This is an explicitly AI-assisted contest prototype. The project makes no fabricated claim of human testers, school deployment, measured outcomes, users, partners or pilot data.
+AI coding tools wrote most of the code and tests under solo human direction. This is an explicitly AI-assisted contest prototype. The project makes no fabricated claim of human testers, school deployment, measured outcomes, users, partners or pilot data.
 
 ## Privacy and offline behavior
 
