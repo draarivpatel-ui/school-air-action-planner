@@ -65,7 +65,7 @@ test('judge brief discloses AI assistance and honest limitations', () => {
 });
 
 test('judge brief states the test count and accessibility conformance', () => {
-  assert.ok(JUDGE_BRIEF.includes('394'), 'names the Node test count');
+  assert.ok(JUDGE_BRIEF.includes('401'), 'names the Node test count');
   assert.ok(/WCAG 2\.1 AA/i.test(JUDGE_BRIEF), 'names WCAG conformance');
 });
 

@@ -655,3 +655,40 @@ test('unnamed rooms take the injected localized default name in both languages',
   const enDecoded = Core.decodeScenarioHash(`#${enParams.toString()}`, fallback);
   assert.equal(enDecoded.scenario.rooms[0].name, 'Room 1');
 });
+
+test('share links reject non-scenarios and structured PM inputs without replacing a valid plan', () => {
+  for (const value of [null, 42, true, 'text', [], {}, { unrelated: 1 }, { rooms: 'none' },
+    { outdoorPm25: { toString: 1 } }, { rooms: [null] }, { rooms: [] }]) {
+    const hash = new URLSearchParams({ scenario: JSON.stringify(value), lang: 'es' });
+    const decoded = Core.decodeScenarioHash(String(hash));
+    assert.equal(decoded.scenario, null, JSON.stringify(value));
+    assert.equal(decoded.lang, null);
+  }
+});
+
+test('shared room fields use only named presets and never coerce nested objects or arrays', () => {
+  const raw = JSON.parse('{"__proto__":{"plannerProbe":1},"rooms":[{"name":{"toString":42},"type":["portable"],"filtration":["none"]},{"type":"constructor","filtration":"__proto__"}]}');
+  const hash = new URLSearchParams({ scenario: JSON.stringify(raw), lang: 'es' });
+  const decoded = Core.decodeScenarioHash(String(hash), (i) => 'Salón ' + (i + 1));
+  assert.deepEqual(decoded.scenario.rooms.map((r) => [r.name, r.type, r.filtration]),
+    [['Salón 1', 'classroom', 'merv8'], ['Salón 2', 'classroom', 'merv8']]);
+  assert.equal(Object.hasOwn(decoded.scenario, '__proto__'), false);
+  assert.equal(Object.prototype.plannerProbe, undefined);
+  const named = Core.encodeScenarioHash({ rooms: [{ name: 'Room 9', customName: true }] }, 'es');
+  assert.equal(Core.decodeScenarioHash(named).scenario.rooms[0].customName, true);
+  assert.equal(Core.planCampus(decoded.scenario).inputValid, true);
+});
+
+test('budget and occupancy boundaries keep spending and exposure finite', () => {
+  for (const [budget, expected] of [[NaN, 1500], [Infinity, 1500], [-1, 0], [0, 0], [1e12, Core.MAX_BUDGET]]) {
+    const rooms = Array.from({ length: 13 }, (_, i) => ({ students: [-1, NaN, Infinity, 501][i % 4] }));
+    const { scenario, summary } = Core.planCampus({ budget, rooms });
+    assert.equal(scenario.budget, expected);
+    assert.equal(scenario.rooms.length, Core.MAX_ROOMS);
+    assert.deepEqual(scenario.rooms.slice(0, 4).map((room) => room.students), [0, 24, 24, 500]);
+    assert.ok(summary.spent >= 0 && summary.spent <= expected);
+    assert.ok(Number.isFinite(summary.exposureReductionPct));
+    assert.equal(summary.remaining + summary.spent, expected);
+    if (!expected) assert.equal(summary.fundedRooms, 0);
+  }
+});

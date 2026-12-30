@@ -168,3 +168,17 @@ test('CSV escaping still neutralizes formula strings while preserving strict num
   // Whitespace followed by a formula character is still neutralized.
   assert.equal(Core.csvEscapeCell(' =2+2'), "' =2+2");
 });
+
+test('both spreadsheet exports protect full-width formula prefixes without changing the room label', () => {
+  const Memo = require('../js/memo-builder.js');
+  for (const prefix of ['\uff1d', '\uff0b', '\uff0d', '\uff20']) {
+    const name = prefix + '1+2';
+    const plan = Core.planCampus({ rooms: [{ name }] });
+    assert.equal(plan.summary.rows[0].room.name, name);
+    assert.equal(Core.csvEscapeCell('  ' + name), "'  " + name);
+    assert.ok(Core.buildPlanCsv(plan).includes(",'" + name + ','));
+    assert.ok(Memo.buildProcurementCsv(plan).includes("_room,'" + name + '\r\n'));
+  }
+  assert.equal(Core.csvEscapeCell('\ntext'), '"\'\ntext"');
+  assert.equal(Core.csvEscapeCell('-12.5'), '-12.5');
+});

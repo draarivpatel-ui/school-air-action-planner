@@ -349,6 +349,32 @@ async function waitForAppCompute(page) {
   await page.frame();
 }
 
+async function checkDefaultSheet(page, lang) {
+  const values = await page.eval(`(() => {
+    const text = (id) => document.getElementById(id).textContent;
+    return {
+      pm: document.getElementById('pm-number').value, aqi: text('aqi-value'),
+      impact: text('s-impact'), budget: text('s-budget'), coverage: text('m-coverage'),
+      funded: text('m-rooms'), rooms: document.querySelectorAll('#rooms-body tr').length,
+      rows: document.querySelectorAll('#s-plan-body tr').length
+    };
+  })()`);
+  check(lang + ': filmed allocation and funded-room reduction agree on screen and in print',
+    values.pm === '148.6' && values.aqi === '224' && values.coverage === '58.0%'
+    && values.funded === '4' && values.rooms === 8 && values.rows === 4
+    && ['77.1', '32.4', '58.0%'].every((v) => values.impact.includes(v))
+    && ['$1,498', '$1,500'].every((v) => values.budget.includes(v)));
+  const pdf = await page.send('Page.printToPDF', {
+    printBackground: true, paperWidth: 210 / 25.4, paperHeight: 297 / 25.4,
+    marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5,
+  });
+  const text = Buffer.from(pdf.data, 'base64').toString('latin1');
+  const box = text.match(/\/MediaBox\s*\[0\s+0\s+([\d.]+)\s+([\d.]+)\]/);
+  check(lang + ': one A4 proposal page at the requested paper size',
+    (text.match(/\/Type\s*\/Page\b/g) || []).length === 1 && box
+    && Math.abs(Number(box[1]) - 595.28) < 2 && Math.abs(Number(box[2]) - 841.89) < 2);
+}
+
 async function auditDesktop(cdp, base) {
   const handle = await openPage(cdp);
   const { page } = handle;
@@ -399,6 +425,12 @@ async function auditDesktop(cdp, base) {
   check('desktop: memo copy and procurement CSV buttons are enabled', await page.eval("!document.getElementById('memo-copy-btn').disabled && !document.getElementById('memo-csv-btn').disabled"));
   check('desktop: memo preview textarea is readonly', await page.eval("document.getElementById('memo-preview').readOnly === true"));
 
+  check('desktop: the funding comparison includes the displaced purchase and net change', await page.eval(`(() => {
+    const changes = document.querySelectorAll('#funding-list li');
+    return changes.length === 4 && changes[3].textContent.includes('-$274')
+      && changes[3].textContent.includes('→') && document.getElementById('funding-summary').textContent.includes('$483');
+  })()`));
+  await checkDefaultSheet(page, 'en');
   await page.shot('desktop-en-demo.png', true);
   const pdfEn = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
   writeFileSync(join(OUT, 'action-sheet-en.pdf'), Buffer.from(pdfEn.data, 'base64'));
@@ -417,6 +449,15 @@ async function auditDesktop(cdp, base) {
   check('desktop: Spanish memo preview renders the memo in Spanish', await page.eval("(() => { const el = document.getElementById('memo-preview'); return !el.hidden && el.value.includes('Memorando de propuesta') && el.value.includes('Muy insalubre') && el.value.includes('Plan de compras') && el.value.includes('Límites'); })()"));
   check('desktop: Spanish switch localizes all eight default room names in the inventory table', await page.eval("(() => { const names = [...document.querySelectorAll('#rooms-body input[data-room-field=\"name\"]')].map((el) => el.value); return names[0] === 'Salón de 3.er grado' && names[1] === 'Salón de 4.to grado' && names[2] === 'Salón portátil A' && names[3] === 'Salón portátil B' && names[4] === 'Enfermería' && names[5] === 'Biblioteca' && names[6] === 'Cafetería' && names[7] === 'Gimnasio'; })()"));
   check('desktop: Spanish room names reach the plan table, allocation chart, equity notes and memo', await page.eval("(() => { const plan = document.getElementById('plan-body').textContent; const chart = document.getElementById('allocation-chart').textContent; const equity = document.getElementById('equity-list').textContent; const memo = document.getElementById('memo-preview').value; return plan.includes('Salón portátil') && chart.includes('Salón portátil') && equity.includes('Enfermería') && memo.includes('Salón portátil') && !plan.includes('Portable classroom') && !chart.includes('Portable classroom') && !equity.includes('Nurse office') && !memo.includes('Portable classroom') && !memo.includes('Nurse office'); })()"));
+  await checkDefaultSheet(page, 'es');
+  check('desktop: Spanish headings, action labels and print text localize together', await page.eval(`(() => {
+    const sheet = document.getElementById('sheet');
+    return document.title === 'Plan de aire limpio escolar' && document.querySelector('h1').textContent === document.title
+      && document.getElementById('lang-toggle').textContent === 'Inglés'
+      && document.querySelector('.actionbar').getAttribute('aria-label') === 'Acciones'
+      && !/School Air|Room |Funded action|above target|Very Unhealthy|classroom|Nurse office|Library/.test(sheet.textContent)
+      && sheet.querySelector('footer [lang="en"]').textContent === 'AI coding tools wrote most of the code and tests.';
+  })()`));
   const pdfEs = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
   writeFileSync(join(OUT, 'action-sheet-es.pdf'), Buffer.from(pdfEs.data, 'base64'));
   const pdfTextEs = Buffer.from(pdfEs.data, 'base64').toString('latin1');
@@ -427,6 +468,16 @@ async function auditDesktop(cdp, base) {
   await waitForAppCompute(page);
   check('desktop: switching back restores English', await page.eval("document.documentElement.lang === 'en' && document.querySelector('h1').textContent === 'School Air Action Planner'"));
   check('desktop: switching back restores the English default room names everywhere', await page.eval("(() => { const names = [...document.querySelectorAll('#rooms-body input[data-room-field=\"name\"]')].map((el) => el.value); return names[0] === 'Grade 3 classroom' && names[4] === 'Nurse office' && document.getElementById('plan-body').textContent.includes('Portable classroom') && document.getElementById('memo-preview').value.includes('Portable classroom'); })()"));
+
+  const invalidExtras = [];
+  for (const value of ['', '-3', '1.5', '100001']) {
+    await page.setInput('#funding-extra', value);
+    invalidExtras.push(await page.eval(`document.getElementById('funding-extra').value === ${JSON.stringify(value)}
+      && !document.getElementById('funding-error').hidden && document.getElementById('funding-content').hidden`));
+  }
+  await page.setInput('#funding-extra', '500');
+  check('desktop: invalid extra budgets stay editable without rounding or showing purchases',
+    invalidExtras.every(Boolean) && await page.eval("document.getElementById('funding-error').hidden && !document.getElementById('funding-content').hidden"));
 
   const hit = await page.click('#demo-btn');
   await waitForAppCompute(page);
@@ -473,6 +524,10 @@ async function auditDesktop(cdp, base) {
   check('desktop: clicking the preset after edits restores the wildfire scenario', await page.eval("document.querySelector('input[name=\"preset\"][value=\"wildfire\"]').checked && document.getElementById('m-cost').textContent.includes('1,498') && document.getElementById('pm-number').value === '148.6'"));
   await page.setInput('#budget-input', '');
   await waitForAppCompute(page);
+  check('desktop: an empty budget withholds the verdict and all four output actions', await page.eval(`
+    document.getElementById('verdict-line').textContent.includes('Enter valid inputs')
+    && ['memo-copy-btn', 'memo-csv-btn', 'csv-btn', 'print-btn'].every((id) => document.getElementById(id).disabled)
+    && !document.getElementById('memo-preview').value`));
   check('desktop: invalid budget input deselects every named preset', await page.eval("document.querySelector('input[name=\"preset\"][value=\"custom\"]').checked && !document.querySelector('input[name=\"preset\"][value=\"wildfire\"]').checked"));
   await page.setInput('#budget-input', '1500');
   await waitForAppCompute(page);
@@ -506,6 +561,15 @@ async function auditDesktop(cdp, base) {
   await page.click('#add-room-btn');
   await waitForAppCompute(page);
   check('desktop: add room appends a ninth editable row', await page.eval("document.querySelectorAll('#rooms-body tr').length === 9"));
+  await page.click('#lang-toggle');
+  await waitForAppCompute(page);
+  check('desktop: an added room follows the language while a custom label stays intact', await page.eval(`
+    document.querySelectorAll('.room-name')[8].value === 'Salón 9' && document.querySelector('.room-name').value === 'Science wing'`));
+  await page.setInput('#rooms-body tr:last-child .room-name', '');
+  await waitForAppCompute(page);
+  check('desktop: clearing a Spanish room name keeps fallback text localized in the model', await page.eval(`
+    document.getElementById('smoke-day-room').textContent.includes('Salón 9') && !document.getElementById('smoke-day-room').textContent.includes('Room 9')`));
+  await page.click('#lang-toggle');
   await page.click('#rooms-body tr:first-child [data-remove-index]');
   await waitForAppCompute(page);
   check('desktop: remove room returns the inventory to eight rows', await page.eval("document.querySelectorAll('#rooms-body tr').length === 8"));
@@ -513,7 +577,7 @@ async function auditDesktop(cdp, base) {
 
   for (let attempt = 0; attempt < 4; attempt += 1) await page.click('#add-room-btn');
   await waitForAppCompute(page);
-  check('desktop: the inventory states its twelve-room limit when the twelfth room is added', await page.eval(`(() => { const note = document.getElementById('rooms-limit'); return document.querySelectorAll('#rooms-body tr').length === 12 && !note.hidden && note.textContent === 'The inventory holds the maximum of 12 rooms. Remove a room before adding another.' && document.getElementById('rooms-heading').nextElementSibling.textContent.includes('Up to 12 rooms'); })()`));
+  check('desktop: the inventory states its twelve-room limit when the twelfth room is added', await page.eval(`(() => { const note = document.getElementById('rooms-limit'); return document.querySelectorAll('#rooms-body tr').length === 12 && !note.hidden && note.textContent === 'The inventory holds the maximum of 12 rooms. Remove a room before adding another.' && document.querySelector('[data-i18n="rooms.help"]').textContent.includes('Up to 12 rooms'); })()`));
   await page.click('#add-room-btn');
   await waitForAppCompute(page);
   check('desktop: adding a thirteenth room is refused with feedback rather than silently ignored', await page.eval("document.querySelectorAll('#rooms-body tr').length === 12 && !!document.activeElement && document.activeElement.id === 'rooms-limit'"));
@@ -523,6 +587,7 @@ async function auditDesktop(cdp, base) {
 
   await page.setInput('#pm-number', '');
   await waitForAppCompute(page);
+  check('desktop: clearing PM removes the previous outdoor category', await page.eval("document.getElementById('pm-cat').classList.contains('cat-invalid') && document.getElementById('aqi-value').textContent === '?'"));
   check('desktop: invalid input uses a generic highlighted-input message', await page.eval("!document.getElementById('results-invalid').hidden && document.getElementById('results-invalid').textContent.includes('highlighted inputs')"));
   check('desktop: invalid input disables print and CSV export', await page.eval("document.getElementById('print-btn').disabled && document.getElementById('csv-btn').disabled && document.getElementById('sheet').getAttribute('data-invalid') === 'true' && document.getElementById('verdict-line').textContent.includes('Enter valid inputs')"));
   await page.setInput('#pm-number', '38.27');
@@ -603,6 +668,9 @@ async function auditDesktop(cdp, base) {
   check('desktop: a share link pasted into the open tab is applied without a reload', await page.eval("document.documentElement.lang === 'es' && document.querySelectorAll('#rooms-body tr').length === 12 && document.getElementById('budget-input').value === '6000' && document.getElementById('box-toggle').checked && document.getElementById('m-rooms').textContent.trim() === '12'"));
   check('desktop: an unreadable or empty fragment leaves the loaded scenario alone', await page.eval(`(async () => { const before = document.getElementById('budget-input').value; location.hash = '#scenario=%7Bbroken'; await new Promise((r) => setTimeout(r, 400)); return document.getElementById('budget-input').value === before && document.querySelectorAll('#rooms-body tr').length === 12; })()`));
 
+  await page.eval("location.hash = '#lang=en&scenario=%5B%5D'");
+  await waitForAppCompute(page);
+  check('desktop: unrelated JSON cannot reset the loaded plan or its language', await page.eval("document.documentElement.lang === 'es' && document.getElementById('budget-input').value === '6000'"));
   check('desktop: zero console and page errors', page.errors.length === 0, page.errors.join(' | '));
   const foreign = page.requests.filter((u) => !u.startsWith(new URL(base).origin) && !u.startsWith('data:') && !u.startsWith('blob:'));
   check('desktop: zero requests leave the local origin', foreign.length === 0, foreign.slice(0, 3).join(', '));
@@ -713,7 +781,7 @@ async function auditLargePrint(cdp, base) {
       }
       const metrics = await printSheetMetrics(page);
       check(`${tag}: the compact sheet is selected and no cell text spills out of its column (${label})`, metrics.plan === 'compact' && metrics.tableRight <= metrics.sheetRight + 1 && metrics.overflowingCells === 0, `sheet ${metrics.plan}, table right ${metrics.tableRight} of ${metrics.sheetRight}, ${metrics.overflowingCells} overflowing cells`);
-      check(`${tag}: scope and safety boundaries and the footer note are on the sheet (${label})`, metrics.boundaries.length === 4 && metrics.boundaries.every((text) => text.length > 30) && metrics.footer.length === 2 && metrics.footer.every((text) => text.length > 20));
+      check(`${tag}: scope and safety boundaries and the footer note are on the sheet (${label})`, metrics.boundaries.length === 4 && metrics.boundaries.every((text) => text.length > 30) && metrics.footer.length === 3 && metrics.footer.every((text) => text.length > 20) && metrics.footer[2] === 'AI coding tools wrote most of the code and tests.');
       if (!printCase.options.unbreakable) {
         check(`${tag}: the sheet leaves at least six percent of the printable height free (${label})`, metrics.height <= PRINT_HEIGHT * 0.94, `${metrics.height}px of ${PRINT_HEIGHT}px`);
       }
@@ -806,13 +874,19 @@ async function auditOffline(cdp, base) {
   }
   check('service worker registers over static HTTP', registered);
   if (registered) {
-    let v9Cached = false;
+    const cacheName = readFileSync(join(ROOT, 'sw.js'), 'utf8').match(/const CACHE_NAME = '([^']+)'/)[1];
+    let precached = false;
     for (let i = 0; i < 60; i += 1) {
-      v9Cached = await page.eval("caches.keys().then((keys) => keys.includes('school-air-action-planner-v2026-12-29-v9'))");
-      if (v9Cached) break;
+      precached = await page.eval(`(async () => {
+        const name = ${JSON.stringify(cacheName)};
+        if (!(await caches.has(name))) return false;
+        const cache = await caches.open(name);
+        return (await Promise.all(['index.html', 'styles.css', 'js/app.js', 'js/core.js'].map((url) => cache.match(url)))).every(Boolean);
+      })()`);
+      if (precached) break;
       await new Promise((r) => setTimeout(r, 100));
     }
-    check('service worker precaches under the v9 cache name', v9Cached);
+    check('service worker precaches the shell and runtime in the current cache', precached, cacheName);
     await page.send('Network.emulateNetworkConditions', { offline: true, latency: 0, downloadThroughput: 1, uploadThroughput: 1 });
     const errorsBefore = page.errors.length;
     try {

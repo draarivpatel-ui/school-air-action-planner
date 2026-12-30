@@ -173,11 +173,12 @@
      remains the default for headless callers. */
   function sanitizeRoom(raw, index, nameFallback) {
     const src = raw && typeof raw === 'object' ? raw : {};
-    const type = Object.prototype.hasOwnProperty.call(ROOM_TYPES, src.type) ? src.type : 'classroom';
+    const type = typeof src.type === 'string' && Object.hasOwn(ROOM_TYPES, src.type) ? src.type : 'classroom';
     const preset = ROOM_TYPES[type];
-    const filtration = Object.prototype.hasOwnProperty.call(FILTRATION, src.filtration) ? src.filtration : 'merv8';
+    const filtration = typeof src.filtration === 'string' && Object.hasOwn(FILTRATION, src.filtration) ? src.filtration : 'merv8';
     return {
-      name: cleanText(src.name, nameFallback || `Room ${index + 1}`, 70),
+      ...(src.customName === true && typeof src.name === 'string' && src.name.trim() ? { customName: true } : {}),
+      name: cleanText(typeof src.name === 'string' ? src.name : '', nameFallback || `Room ${index + 1}`, 70),
       type,
       areaSqFt: clampInteger(src.areaSqFt, ROOM_LIMITS.areaSqFt.min, ROOM_LIMITS.areaSqFt.max, preset.areaSqFt),
       ceilingFt: round1(clampNumber(src.ceilingFt, ROOM_LIMITS.ceilingFt.min, ROOM_LIMITS.ceilingFt.max, preset.ceilingFt)),
@@ -208,7 +209,8 @@
     if (rooms.length === 0) rooms = fallback.rooms;
     const costCase = COST_CASES.includes(src.costCase) ? src.costCase : 'mid';
     return {
-      outdoorPm25: src.outdoorPm25 === undefined ? fallback.outdoorPm25 : src.outdoorPm25,
+      outdoorPm25: src.outdoorPm25 === undefined ? fallback.outdoorPm25
+        : (typeof src.outdoorPm25 === 'object' ? null : src.outdoorPm25),
       budget: clampInteger(src.budget, 0, MAX_BUDGET, fallback.budget),
       costCase,
       allowBoxKits: src.allowBoxKits === true,
@@ -642,8 +644,8 @@
     };
   }
 
-  function planCampus(rawInput) {
-    const scenario = sanitizeScenario(rawInput);
+  function planCampus(rawInput, roomNameFallback) {
+    const scenario = sanitizeScenario(rawInput, roomNameFallback);
     const pm = sanitizePm25(scenario.outdoorPm25);
     const outdoor = pm25ToAqi(scenario.outdoorPm25);
     if (!pm.valid) {
@@ -659,11 +661,10 @@
     let text = value === null || value === undefined ? '' : String(value);
     text = text.replace(/\u0000/g, '');
     // Strict finite numbers (including negatives like -5 or -2.5) are safe spreadsheet
-    // values and must stay unprefixed. Formula strings (=cmd, @SUM, -2+3, +1+1) and
-    // cells led by a tab or carriage return are neutralized with an apostrophe per
-    // OWASP CSV-injection guidance.
+    // values and must stay unprefixed. Escape ASCII and full-width formula
+    // prefixes, including after whitespace, as well as initial tabs and line breaks.
     const isStrictFiniteNumber = /^-?\d+(\.\d+)?$/.test(text);
-    if (!isStrictFiniteNumber && (/^[=+\-@\t\r]/.test(text) || /^\s+[=+\-@]/.test(text))) text = `'${text}`;
+    if (!isStrictFiniteNumber && (/^[\t\r\n]/.test(text) || /^\s*[=+\-@\uff1d\uff0b\uff0d\uff20]/.test(text))) text = `'${text}`;
     if (/[",\r\n]/.test(text) || /^\s|\s$/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
     return text;
   }
@@ -745,13 +746,20 @@
     }
     const lang = params.get('lang') === 'es' ? 'es' : (params.get('lang') === 'en' ? 'en' : null);
     const encoded = params.get('scenario');
-    if (!encoded) return { lang, scenario: null, hasState: raw.length > 0, budgetWarning: false };
+    if (encoded === null) return { lang, scenario: null, hasState: raw.length > 0, budgetWarning: false };
     /* Localized default room names come from the caller; the link's own language is
        passed to the fallback so a Spanish link never shows English fallback names. */
     const nameAt = typeof roomNameFallback === 'function' ? (index) => roomNameFallback(index, lang) : null;
     try {
       if (encoded.length > 10000) throw new Error('too long');
       const parsed = JSON.parse(encoded);
+      // An unrelated JSON value must never replace a working plan with demo data.
+      const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+      if (!record(parsed) || !Object.keys(defaultScenario()).some((key) => Object.hasOwn(parsed, key))
+        || (Object.hasOwn(parsed, 'rooms') && (!Array.isArray(parsed.rooms) || !parsed.rooms.length || !parsed.rooms.every(record)))
+        || (Object.hasOwn(parsed, 'outdoorPm25') && !['string', 'number'].includes(typeof parsed.outdoorPm25))) {
+        throw new Error('invalid scenario');
+      }
       /* The warning must tell the truth about what the sanitizer does with the raw
          budget. A budget that is not a finite number at all is dropped here so the
          default actually applies (kind 'default'); a numeric budget that is out of
@@ -768,7 +776,7 @@
       }
       return { lang, scenario: sanitizeScenario(parsed, nameAt), hasState: true, budgetWarning };
     } catch {
-      return { lang, scenario: null, hasState: true, budgetWarning: false };
+      return { lang: null, scenario: null, hasState: true, budgetWarning: false };
     }
   }
 

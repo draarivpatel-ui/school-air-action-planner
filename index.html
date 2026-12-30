@@ -47,7 +47,7 @@
     <p class="verdict-line" id="verdict-line">Enter valid inputs to see the live classroom air verdict.</p>
   </section>
 
-  <section class="actionbar" aria-label="Actions">
+  <section class="actionbar" data-i18n-aria="actions.label" aria-label="Actions">
     <button type="button" class="demo" id="demo-btn" data-i18n="actions.demo" data-i18n-aria="actions.demoLabel" aria-label="Show me the wildfire smoke scenario">Show me</button>
     <button type="button" class="demo" id="optimize-btn" data-i18n="actions.optimize">Recompute allocation</button>
     <button type="button" class="secondary" id="csv-btn" data-i18n="actions.csv">Download CSV</button>
@@ -116,7 +116,6 @@
         <div class="section-head">
           <div>
             <h2 id="rooms-heading" data-i18n="rooms.heading">Campus room inventory</h2>
-            <p class="help" data-i18n="rooms.help">Edit the demonstration inventory or add rows for another wing. Up to 12 rooms can be entered. Values are planning inputs, not measurements from a real school.</p>
             <p class="pm-error" id="rooms-limit" role="alert" tabindex="-1" hidden data-i18n="rooms.limit">The inventory holds the maximum of 12 rooms. Remove a room before adding another.</p>
           </div>
           <button type="button" class="secondary" id="add-room-btn" data-i18n="rooms.add">Add room</button>
@@ -139,6 +138,7 @@
           </table>
         </div>
         <p class="pm-error" id="rooms-error" role="alert" hidden data-i18n="rooms.invalid">Room values must stay within the planning bounds. They are corrected when you leave the field.</p>
+        <p class="help" data-i18n="rooms.help">Edit the demonstration inventory or add rows for another wing. Up to 12 rooms can be entered. Values are planning inputs, not measurements from a real school.</p>
       </section>
 
       <section class="results" id="results" aria-labelledby="results-heading" tabindex="-1">
@@ -208,13 +208,12 @@
 
           <section class="card roi-card" aria-labelledby="roi-heading">
             <h2 id="roi-heading" data-i18n="roi.heading">First-dollar ROI comparison</h2>
-            <p class="help" data-i18n="roi.help">ROI is the reduction in student-hours of exposure above the 9.0 µg/m³ Good threshold per $1,000 of first-year planning cost. It is an index for comparing options, not a health outcome.</p>
             <ol class="roi-list" id="roi-list"></ol>
+            <p class="help" data-i18n="roi.help">ROI is the reduction in student-hours of exposure above the 9.0 µg/m³ Good threshold per $1,000 of first-year planning cost. It is an index for comparing options, not a health outcome.</p>
           </section>
 
           <section class="card curve-card" aria-labelledby="curve-heading">
             <h2 id="curve-heading" data-i18n="curve.heading">Grant budget sensitivity curve</h2>
-            <p class="help" data-i18n="curve.help">Each point runs the exact optimizer at that budget. The curve shows how student-hours at or below 9.0 µg/m³ and the exposure reduction index grow as the grant grows. The knee marks the step with the steepest marginal gain per $1,000.</p>
             <div class="curve-chart" id="curve-chart"></div>
             <p class="pm-error" id="curve-empty" role="alert" hidden data-i18n="curve.noData">Enter valid scenario inputs to see the budget sensitivity curve.</p>
             <fieldset class="curve-milestones">
@@ -222,11 +221,11 @@
               <div class="curve-milestone-row" id="curve-milestone-row"></div>
             </fieldset>
             <p class="visually-hidden" id="curve-readout" role="status" aria-live="polite"></p>
+            <p class="help" data-i18n="curve.help">Each point runs the exact optimizer at that budget. The curve shows how student-hours at or below 9.0 µg/m³ and the exposure reduction index grow as the grant grows. The knee marks the step with the steepest marginal gain per $1,000.</p>
           </section>
 
           <section class="card stress-card" aria-labelledby="stress-heading">
             <h2 id="stress-heading" data-i18n="stress.heading">Smoke escalation stress test</h2>
-            <p class="help" data-i18n="stress.help">The exact equipment package from the current plan stays fixed while outdoor PM2.5 rises through four EPA 2024 tiers. Bars compare the student-hour-weighted mean classroom PM2.5 before and after funding at each tier.</p>
             <div class="stress-chart" id="stress-chart"></div>
             <p class="pm-error" id="stress-empty" role="alert" hidden data-i18n="stress.noData">Enter valid scenario inputs to see the smoke escalation stress test.</p>
             <div class="table-wrap" tabindex="0" role="region" data-i18n-aria="stress.tableCaption" aria-label="Student-hours at or below each threshold by smoke tier">
@@ -248,18 +247,18 @@
               <legend class="visually-hidden" data-i18n="stress.quickLegend">Jump outdoor PM2.5 to a tier</legend>
               <div class="stress-quick-row" id="stress-quick-row"></div>
             </fieldset>
+            <p class="help" data-i18n="stress.help">The exact equipment package from the current plan stays fixed while outdoor PM2.5 rises through four EPA 2024 tiers. Bars compare the student-hour-weighted mean classroom PM2.5 before and after funding at each tier.</p>
           </section>
 
           <section class="card equity-card" aria-labelledby="equity-heading">
             <h2 id="equity-heading" data-i18n="equity.heading">High-sensitivity room equity check</h2>
-            <p class="help" data-i18n="equity.help">The exact optimizer maximizes unweighted student-hours and does not rank medical sensitivity. This check lists nurse office and portable classrooms and the exact marginal cost to fund the cheapest effective intervention for any unfunded room. Read-only guidance; the optimizer result does not change.</p>
             <ul class="equity-list" id="equity-list"></ul>
             <p class="help" id="equity-empty" hidden data-i18n="equity.none">No nurse office or portable classrooms are in the inventory.</p>
+            <p class="help" data-i18n="equity.help">The exact optimizer maximizes unweighted student-hours and does not rank medical sensitivity. This check lists nurse office and portable classrooms and the exact marginal cost to fund the cheapest effective intervention for any unfunded room. Read-only guidance; the optimizer result does not change.</p>
           </section>
 
           <section class="card memo-card" aria-labelledby="memo-heading">
             <h2 id="memo-heading" data-i18n="memo.heading">Board and grant memo builder</h2>
-            <p class="help" data-i18n="memo.help">Compiles the live modeled plan into a copyable plain-text memo and a CSV procurement sheet for a school board, PTA or grant application. Every number comes from the exact optimizer, stress test and equity check above. Works in English and Spanish.</p>
             <label class="visually-hidden" for="memo-preview" data-i18n="memo.previewLabel">Memo preview in the current language</label>
             <textarea id="memo-preview" class="memo-preview" readonly rows="14"></textarea>
             <p class="pm-error" id="memo-empty" role="alert" hidden data-i18n="memo.noData">Enter valid scenario inputs to build the memo.</p>
@@ -268,6 +267,7 @@
               <button type="button" class="secondary" id="memo-csv-btn" data-i18n="memo.downloadCsv" data-i18n-aria="memo.downloadCsvLabel" aria-label="Download the procurement sheet as a CSV file">Download procurement CSV</button>
             </div>
             <p class="visually-hidden" id="memo-status" role="status" aria-live="polite"></p>
+            <p class="help" data-i18n="memo.help">Compiles the live modeled plan into a copyable plain-text memo and a CSV procurement sheet for a school board, PTA or grant application. Every number comes from the exact optimizer, stress test and equity check above. Works in English and Spanish.</p>
           </section>
 
           <section class="card purchases-card" aria-labelledby="purchases-heading">
@@ -364,18 +364,17 @@
 
           <section class="card tco-card" aria-labelledby="tco-heading">
             <h2 id="tco-heading" data-i18n="tco.heading">Five-year plan cost (TCO)</h2>
-            <p class="help" data-i18n="tco.help">The total cost of ownership for the exact selected plan over five years. Year 1 carries first-year purchase and installation costs. Years 2 through 5 carry recurring annual filter and maintenance costs. All figures use the selected cost case and come directly from the cost model in the source.</p>
             <p id="tco-campus-line"></p>
             <div id="tco-content">
               <h3 data-i18n="tco.perRoomHeading">Per-room breakdown</h3>
               <ul class="tco-list" id="tco-list"></ul>
             </div>
             <p class="help" id="tco-empty" hidden data-i18n="tco.noData">Enter valid scenario inputs to see the five-year plan cost.</p>
+            <p class="help" data-i18n="tco.help">The total cost of ownership for the exact selected plan over five years. Year 1 carries first-year purchase and installation costs. Years 2 through 5 carry recurring annual filter and maintenance costs. All figures use the selected cost case and come directly from the cost model in the source.</p>
           </section>
 
           <section class="card equity-sens-card" aria-labelledby="equity-sens-heading">
             <h2 id="equity-sens-heading" data-i18n="equitySens.heading">Equity-weighted sensitivity view</h2>
-            <p class="help" data-i18n="equitySens.help">Re-runs the exact optimizer with vulnerability-weighted student-hours for nurse offices and portable classrooms. This is a read-only sensitivity view: the default plan above never changes. Use it to see how the allocation would shift if high-sensitivity rooms were prioritized.</p>
             <div class="equity-sens-controls">
               <label class="field-label" for="equity-sens-weight" data-i18n="equitySens.weightLabel">Weight for nurse and portable rooms</label>
               <input id="equity-sens-weight" type="number" inputmode="decimal" min="1" max="5" step="0.5" value="2">
@@ -399,11 +398,11 @@
             </div>
             <p class="help" data-i18n="equitySens.disclaimer">Sensitivity view only. The default optimizer result and all default numbers are unchanged.</p>
             <p class="pm-error" id="equity-sens-empty" role="alert" hidden data-i18n="equitySens.noData">Enter valid scenario inputs to see the equity-weighted sensitivity view.</p>
+            <p class="help" data-i18n="equitySens.help">Re-runs the exact optimizer with vulnerability-weighted student-hours for nurse offices and portable classrooms. This is a read-only sensitivity view: the default plan above never changes. Use it to see how the allocation would shift if high-sensitivity rooms were prioritized.</p>
           </section>
 
           <section class="card funding-card" aria-labelledby="funding-heading">
             <h2 id="funding-heading" data-i18n="funding.heading">What does more funding buy?</h2>
-            <p class="help" data-i18n="funding.help">Enter an extra dollar amount to see exactly what additional interventions that funding would buy on top of the current plan. The optimizer re-runs at the higher budget and the diff shows only the gains. Read-only: your current plan and inputs never change.</p>
             <div class="funding-controls">
               <label class="visually-hidden" for="funding-extra" data-i18n="funding.inputLabel">Extra budget amount in whole dollars</label>
               <div class="money-box">
@@ -416,9 +415,10 @@
             <div id="funding-content">
               <p id="funding-summary"></p>
               <ul class="funding-list" id="funding-list"></ul>
-              <p class="help" id="funding-no-changes" hidden data-i18n="funding.noChanges">No additional rooms would be funded with {amount} extra in this scenario.</p>
+              <p class="help" id="funding-no-changes" hidden data-i18n="funding.noChanges">The same purchases remain optimal with {amount} extra.</p>
             </div>
             <p class="pm-error" id="funding-empty" role="alert" hidden data-i18n="funding.noData">Enter valid scenario inputs to use the funding explorer.</p>
+            <p class="help" data-i18n="funding.help">Compare the current plan with a new allocation. A larger budget can move equipment between rooms. The total budget is capped at $100,000. Your current plan stays unchanged.</p>
           </section>
 
           <section class="card methods" aria-labelledby="methods-heading">
@@ -506,7 +506,7 @@
   <footer>
     <p data-i18n="print.signature">Prepared for review by school staff, PTA members or facilities leadership.</p>
     <p data-i18n="print.pageNote">All values are modeled planning estimates, not quotes, measurements or medical advice.</p>
-    <p data-i18n="print.aiDisclosure">AI coding tools wrote most of the code and tests.</p>
+    <p lang="en" data-i18n="print.aiDisclosure">AI coding tools wrote most of the code and tests.</p>
   </footer>
 </section>
 </body>

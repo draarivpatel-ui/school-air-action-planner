@@ -22,7 +22,7 @@
 
   /* Fail-closed extra budget: a whole-dollar integer from 0 to MAX_EXTRA. */
   function sanitizeExtraBudget(raw) {
-    if (raw === null || raw === undefined || typeof raw === 'boolean') return 0;
+    if (typeof raw !== 'string' && typeof raw !== 'number') return 0;
     if (typeof raw === 'string' && raw.trim() === '') return 0;
     const n = Number(raw);
     if (!Number.isFinite(n)) return 0;
@@ -49,12 +49,6 @@
         || (curAction.boxUnits || 0) !== (expAction.boxUnits || 0);
       const fundingChanged = (cur.cost > 0) !== (exp.cost > 0);
       if (!actionChanged && !fundingChanged) continue;
-      /* Only report gains: rooms that got more funding or a richer action. */
-      const isGain = exp.cost > cur.cost
-        || (!curAction.merv13 && expAction.merv13)
-        || (expAction.hepaUnits || 0) > (curAction.hepaUnits || 0)
-        || (expAction.boxUnits || 0) > (curAction.boxUnits || 0);
-      if (!isGain) continue;
       changes.push({
         roomName: cur.room.name,
         roomType: cur.room.type,
@@ -70,7 +64,7 @@
         newTargetMet: exp.targetMet,
       });
     }
-    /* Sort by additional cost ascending so the cheapest wins appear first. */
+    /* Sort by net cost so reductions and gains each have a stable order. */
     return changes.sort((a, b) => (a.additionalCost - b.additionalCost) || a.roomName.localeCompare(b.roomName));
   }
 
@@ -79,8 +73,8 @@
   function computeMarginalFunding(rawPlan, rawExtra) {
     const plan = resolvePlan(rawPlan);
     if (!plan.inputValid || !plan.summary) return null;
-    const extra = sanitizeExtraBudget(rawExtra);
     const currentBudget = plan.scenario.budget;
+    const extra = Math.min(sanitizeExtraBudget(rawExtra), Core.MAX_BUDGET - currentBudget);
     const currentSpent = plan.summary.spent;
 
     if (extra <= 0) {
@@ -93,16 +87,20 @@
         expandedSpent: currentSpent,
         additionalSpent: 0,
         changes: [],
+        offsets: [],
         changedCount: 0,
       };
     }
 
-    const expandedBudget = Math.min(Core.MAX_BUDGET, currentBudget + extra);
+    const expandedBudget = currentBudget + extra;
     const expandedScenario = { ...plan.scenario, budget: expandedBudget };
     const expandedPlan = Core.planCampus(expandedScenario);
     if (!expandedPlan.inputValid || !expandedPlan.summary) return null;
 
-    const changes = diffPlans(plan, expandedPlan);
+    // Keep the original gains list, but account for every reallocation in the total.
+    const all = diffPlans(plan, expandedPlan);
+    const changes = all.filter((row) => row.additionalCost > 0);
+    const offsets = all.filter((row) => row.additionalCost <= 0);
     const additionalSpent = expandedPlan.summary.spent - currentSpent;
 
     return {
@@ -114,7 +112,8 @@
       expandedSpent: expandedPlan.summary.spent,
       additionalSpent,
       changes,
-      changedCount: changes.length,
+      offsets,
+      changedCount: all.length,
     };
   }
 

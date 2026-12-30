@@ -471,8 +471,8 @@ for (const [fg, bg] of barPairs) {
   });
 }
 
-test('service worker cache name is bumped to v2026-12-30-v12', () => {
-  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-30-v12'"), 'cache version bumped');
+test('service worker cache name is bumped to v2026-12-30-v13', () => {
+  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-30-v13'"), 'cache version bumped');
 });
 
 test('compact print sheet table text is at least 9pt for legibility', () => {
@@ -781,4 +781,10 @@ test('memo preview textarea is readonly and labelled', () => {
 test('memo builder CSS defines the preview textarea and action row', () => {
   assert.ok(/\.memo-preview \{[^}]*border: 1\.5px solid var\(--rule-strong\)/.test(css));
   assert.ok(/\.memo-actions \{[^}]*display: flex/.test(css));
+});
+
+test('headings stand alone and table controls reserve room for bilingual option text', () => {
+  assert.doesNotMatch(html, /<\/h[1-3]>\s*<p class="help"/);
+  assert.match(css, /\.room-table select \{ min-width: 24ch;/);
+  assert.match(css, /select\[data-room-field="type"\] \{ min-width: 14ch;/);
 });

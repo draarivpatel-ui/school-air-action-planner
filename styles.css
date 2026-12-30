@@ -227,8 +227,8 @@ tbody tr:last-child td { border-bottom: 0; }
 .room-table input[type="number"] { width: 8ch; text-align: right; font-variant-numeric: tabular-nums; }
 .room-table input.room-name { width: 18ch; }
 /* The filter select must fit "MERV 8 or unknown" without truncating the visible text. */
-.room-table select { min-width: 17ch; }
-.room-table select[data-room-field="type"] { min-width: 10ch; }
+.room-table select { min-width: 24ch; }
+.room-table select[data-room-field="type"] { min-width: 14ch; }
 .remove-room { padding: 6px 10px; border: 1.5px solid var(--unhealthy-edge); color: var(--unhealthy-edge); background: var(--field); border-radius: 7px; cursor: pointer; font-weight: 700; }
 .remove-room:hover { background: var(--unhealthy-bg); }
 .remove-room:disabled { opacity: 0.38; cursor: not-allowed; }
@@ -485,7 +485,7 @@ tbody tr:last-child td { border-bottom: 0; }
   .sheet[data-plan="compact"] .sheet-stress p { display: inline; font-size: 7pt; line-height: 1.05; margin: 0; }
   .sheet[data-plan="compact"] .sheet-stress p + p::before { content: " "; }
   .sheet-columns { display: grid; grid-template-columns: 1.25fr 1fr; gap: 14px; }
-  .sheet[data-plan="compact"] .sheet-columns { gap: 8px; }
+  .sheet[data-plan="compact"] .sheet-columns { grid-template-columns: 1.6fr 1fr; gap: 8px; }
   .sheet ul { margin: 2px 0 0; padding-left: 1.1rem; }
   .sheet li { margin: 2px 0; }
   .sheet footer { margin-top: 7px; padding-top: 5px; border-top: 1pt solid #111; font-size: 9pt; display: flex; justify-content: space-between; gap: 14px; break-inside: avoid; }

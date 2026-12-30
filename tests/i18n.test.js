@@ -211,3 +211,17 @@ test('roi.row carries no vestigial name placeholder in either language', () => {
     'en Gimnasio devuelve 17.044 puntos de índice por $1,000 a un costo de $440.',
   );
 });
+
+test('Spanish titles, actions and automatic inventory names localize without matching custom names', () => {
+  assert.equal(I18n.t('es', 'app.title'), 'Plan de aire limpio escolar');
+  assert.equal(I18n.t('es', 'actions.label'), 'Acciones');
+  for (const lang of ['en', 'es']) {
+    for (let index = 1; index <= 12; index += 1) {
+      assert.equal(I18n.defaultRoomNumber(I18n.t(lang, 'room.defaultName', { index })), index);
+    }
+    assert.equal(I18n.t(lang, 'print.aiDisclosure'), 'AI coding tools wrote most of the code and tests.');
+  }
+  for (const name of ['Room 22', 'Room 9B', 'Salón 3 de ciencias', 'North Room 2']) {
+    assert.equal(I18n.defaultRoomNumber(name), null);
+  }
+});

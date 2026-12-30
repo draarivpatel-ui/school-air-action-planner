@@ -70,7 +70,7 @@ test('computeMarginalFunding with zero extra returns empty changes', () => {
   assert.equal(result.expandedSpent, 1498);
 });
 
-test('computeMarginalFunding with extra budget shows only gains', () => {
+test('computeMarginalFunding keeps the gains list separate from displaced purchases', () => {
   const plan = Core.planCampus(Core.defaultScenario());
   const result = FundingExplorer.computeMarginalFunding(plan, 500);
   assert.ok(result);
@@ -172,7 +172,25 @@ test('funding strings resolve placeholders in both languages', () => {
     assert.ok(!/\{[a-z]/.test(s1), `${lang} summary resolves`);
     const s2 = I18n.t(lang, 'funding.noChanges', { amount: '$500' });
     assert.ok(!/\{[a-z]/.test(s2), `${lang} noChanges resolves`);
-    const s3 = I18n.t(lang, 'funding.changeLine', { room: 'Gym', action: 'HEPA', cost: '$440', reduction: '5.2' });
+    const s3 = I18n.t(lang, 'funding.changeLine', { room: 'Gym', action: 'HEPA', cost: '+$440', pm: '25.2 → 20.0' });
     assert.ok(!/\{[a-z]/.test(s3), `${lang} changeLine resolves`);
   }
+});
+
+test('new purchases and displaced purchases reconcile to the exact net spend', () => {
+  const plan = Core.planCampus(Core.defaultScenario());
+  for (const extra of [0, 50, 90, 200, 500, 1000, Core.MAX_BUDGET]) {
+    const result = FundingExplorer.computeMarginalFunding(plan, extra);
+    const rows = [...result.changes, ...result.offsets];
+    assert.equal(rows.length, result.changedCount);
+    assert.equal(rows.reduce((sum, r) => sum + r.additionalCost, 0), result.additionalSpent);
+    assert.equal(result.extraBudget, result.expandedBudget - plan.scenario.budget);
+    assert.ok(result.offsets.every((r) => r.additionalCost <= 0));
+    assert.ok(result.changes.every((r) => r.additionalCost > 0));
+  }
+  const demo = FundingExplorer.computeMarginalFunding(plan, 500);
+  assert.equal(demo.additionalSpent, 483);
+  assert.equal(demo.changes.length, 3);
+  assert.deepEqual(demo.offsets.map((r) => r.additionalCost), [-274]);
+  assert.ok(demo.offsets[0].newFinalPm25 > demo.offsets[0].previousFinalPm25);
 });

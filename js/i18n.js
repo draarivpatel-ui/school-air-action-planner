@@ -8,6 +8,7 @@
     en: {
       'meta.description': 'Allocate a school clean-air grant across rooms with transparent HVAC, MERV and portable HEPA planning math. Offline and no login.',
       'app.title': 'School Air Action Planner',
+      'actions.label': 'Actions',
       'lang.switch': 'Español',
       'lang.switchLabel': 'Cambiar a español',
       'skip.results': 'Skip to allocation results',
@@ -348,20 +349,22 @@
       'equitySens.disclaimer': 'Sensitivity view only. The default optimizer result and all default numbers are unchanged.',
       'equitySens.noData': 'Enter valid scenario inputs to see the equity-weighted sensitivity view.',
       'funding.heading': 'What does more funding buy?',
-      'funding.help': 'Enter an extra dollar amount to see exactly what additional interventions that funding would buy on top of the current plan. The optimizer re-runs at the higher budget and the diff shows only the gains. Read-only: your current plan and inputs never change.',
+      'funding.help': 'Compare the current plan with a new allocation. A larger budget can move equipment between rooms. The total budget is capped at $100,000. Your current plan stays unchanged.',
       'funding.inputLabel': 'Extra budget amount in whole dollars',
       'funding.applyButton': 'Show what it buys',
-      'funding.summary': '{amount} extra funds {count} additional changes, spending {spent} more of the {total} total budget.',
-      'funding.noChanges': 'No additional rooms would be funded with {amount} extra in this scenario.',
-      'funding.changeLine': '{room}: {action} for {cost}, lowering modeled PM2.5 by {reduction} µg/m³.',
+      'funding.summaryOne': 'With {amount} extra, one room gains funding. The net spending change is {spent} on a budget of {total}.',
+      'funding.summary': 'With {amount} extra, {count} rooms gain funding. The net spending change is {spent} on a budget of {total}.',
+      'funding.noChanges': 'The same purchases remain optimal with {amount} extra.',
+      'funding.changeLine': '{room} ({cost}) · {action}. Modeled PM2.5 {pm} µg/m³.',
       'funding.noData': 'Enter valid scenario inputs to use the funding explorer.',
       'funding.invalidAmount': 'Enter a whole-dollar amount from 0 to 100000.',
     },
     es: {
       'meta.description': 'Distribuya una subvención de aire limpio entre salones con matemáticas transparentes de HVAC, MERV y HEPA portátil. Sin conexión y sin cuenta.',
-      'app.title': 'School Air Action Planner',
-      'lang.switch': 'English',
-      'lang.switchLabel': 'Switch to English',
+      'app.title': 'Plan de aire limpio escolar',
+      'actions.label': 'Acciones',
+      'lang.switch': 'Inglés',
+      'lang.switchLabel': 'Cambiar a inglés',
       'skip.results': 'Saltar a los resultados de asignación',
       'verdict.title': 'Veredicto de aire en salones',
       'verdict.line': 'Aire exterior {category}, ICA {aqi}. {rooms} salones financiados por {spent}; el PM2.5 modelado en salones baja de {before} a {after} µg/m³.',
@@ -479,7 +482,7 @@
       'roi.none': 'No hay un primer paso con beneficio positivo para esta intervención en el escenario actual.',
       'purchases.heading': 'Plan de compras por prioridad',
       'purchases.scroll': 'Tabla del plan de compras clasificado. Desplácese horizontalmente para ver más columnas.',
-      'purchase.rank': 'Puesto',
+      'purchase.rank': 'N.º',
       'purchase.room': 'Salón',
       'purchase.action': 'Acción financiada',
       'purchase.cost': 'Costo',
@@ -549,7 +552,7 @@
       'yes': 'sí',
       'no': 'no',
       'targetMet': 'en la meta o por debajo',
-      'targetMissed': 'por encima de la meta',
+      'targetMissed': 'sobre la meta',
       'aria.removeRoom': 'Quitar {room}',
       'aria.roomName': 'Nombre del salón {index}',
       'aria.roomType': 'Tipo del salón {index}',
@@ -700,12 +703,13 @@
       'equitySens.disclaimer': 'Solo vista de sensibilidad. El resultado del optimizador predeterminado y todos los números predeterminados no cambian.',
       'equitySens.noData': 'Ingrese datos válidos del escenario para ver la vista de sensibilidad ponderada por equidad.',
       'funding.heading': '¿Qué compra más financiamiento?',
-      'funding.help': 'Ingrese un monto adicional en dólares para ver exactamente qué intervenciones adicionales compraría ese financiamiento sobre el plan actual. El optimizador se vuelve a ejecutar con el presupuesto mayor y la diferencia muestra solo las ganancias. Solo lectura: su plan actual y sus datos nunca cambian.',
+      'funding.help': 'Compare el plan actual con una nueva asignación. Un presupuesto mayor puede redistribuir equipos entre salones. El límite total es de $100,000. Su plan actual se conserva.',
       'funding.inputLabel': 'Monto adicional de presupuesto en dólares enteros',
       'funding.applyButton': 'Mostrar qué compra',
-      'funding.summary': '{amount} adicionales financian {count} cambios adicionales, gastando {spent} más del presupuesto total de {total}.',
-      'funding.noChanges': 'Ningún salón adicional recibiría financiamiento con {amount} extra en este escenario.',
-      'funding.changeLine': '{room}: {action} por {cost}, reduciendo el PM2.5 modelado en {reduction} µg/m³.',
+      'funding.summaryOne': 'Con {amount} adicionales, un salón recibe más fondos. El cambio neto del gasto es de {spent} con un presupuesto de {total}.',
+      'funding.summary': 'Con {amount} adicionales, {count} salones reciben más fondos. El cambio neto del gasto es de {spent} con un presupuesto de {total}.',
+      'funding.noChanges': 'Con {amount} adicionales, las mismas compras siguen siendo óptimas.',
+      'funding.changeLine': '{room} ({cost}) · {action}. PM2.5 modelado {pm} µg/m³.',
       'funding.noData': 'Ingrese datos válidos del escenario para usar el explorador de financiamiento.',
       'funding.invalidAmount': 'Ingrese un monto en dólares enteros de 0 a 100000.',
     },
@@ -765,6 +769,11 @@
     return null;
   }
 
+  function defaultRoomNumber(name) {
+    const match = typeof name === 'string' && name.match(/^(?:Room|Salón) ([1-9]|1[0-2])$/);
+    return match ? Number(match[1]) : null;
+  }
+
   function fmtNumber(lang, value, digits = 1) {
     return new Intl.NumberFormat(lang === 'es' ? 'es-US' : 'en-US', { maximumFractionDigits: digits, minimumFractionDigits: digits }).format(value);
   }
@@ -781,5 +790,5 @@
     return new Intl.NumberFormat(lang === 'es' ? 'es-US' : 'en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(value);
   }
 
-  return { STRINGS, LANGS, DEFAULT_ROOM_KEYS, normalizeLang, t, keys, defaultRoomKeyForName, fmtNumber, fmtFlexibleNumber, fmtInteger, fmtMoney };
+  return { STRINGS, LANGS, DEFAULT_ROOM_KEYS, normalizeLang, t, keys, defaultRoomKeyForName, defaultRoomNumber, fmtNumber, fmtFlexibleNumber, fmtInteger, fmtMoney };
 }));

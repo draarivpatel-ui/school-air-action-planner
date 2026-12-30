@@ -1,7 +1,5 @@
 # School Implementation Guide
 
-How a school or district would adopt the School Air Action Planner for a real clean-air funding decision.
-
 ## Who this is for
 
 School nurses, facilities leads, PTA members, principals, and district staff who need to allocate a limited clean-air budget across campus rooms before or during a smoke event.
@@ -31,19 +29,20 @@ The Classroom Air Verdict strip at the top of the page states in plain language:
 
 ### Step 4: Review the ranked purchase plan
 
-The plan table shows exactly what to buy for each funded room, in priority order, with per-room cost, modeled final PM2.5, and return on investment per $1,000.
+The plan table shows exactly what to buy for each funded room, in priority order, with per-room cost, modeled final PM2.5, and return on investment per `$1,000`.
 
 ### Step 5: Check equity and stress
 
 - The equity check lists every nurse office and portable classroom, flags any that are unfunded, and computes the exact cost to fund the cheapest effective intervention for each.
 - The stress test shows how the funded plan holds up as outdoor smoke escalates through four EPA 2024 tiers.
+- Review any displaced purchases in the funding explorer before requesting more money. A larger grant may shift equipment between rooms.
 
 ### Step 6: Export and share
 
-- **Print proposal:** One click produces a one-page US Letter PDF for a school board or PTA meeting, in English or Spanish.
+- **Print proposal:** One click produces a one-page US Letter or A4 PDF for a school board or PTA meeting, in English or Spanish.
 - **Grant memo:** One click copies a plain-text memo with the full analysis for a grant application.
 - **Procurement CSV:** One click downloads a spreadsheet-ready purchase list with formula-injection protection.
-- **Share link:** The URL hash encodes the full scenario. Bookmark or send the link to reproduce the exact plan.
+- **Share link:** The URL hash encodes the full scenario. Use generic room names. Anyone who receives the link can read them.
 
 ## Interpreting results honestly
 
@@ -63,8 +62,8 @@ The plan table shows exactly what to buy for each funded room, in priority order
 
 | Item | Planning cost |
 | --- | --- |
-| MERV 13 upgrade (per room) | $200 + $0.08 per sq ft |
-| Commercial HEPA unit (450 cfm) | $440 each, up to 4 per room |
-| Box-fan filter kit (260 cfm) | $160 each, up to 2 per room, if enabled |
+| MERV 13 upgrade (per room) | `$200` + `$0.08` per sq ft |
+| Commercial HEPA unit (450 cfm) | `$440` each, up to 4 per room |
+| Box-fan filter kit (260 cfm) | `$160` each, up to 2 per room, if enabled |
 
-Recurring annual filter costs: MERV 13 at $100 + $0.04 per sq ft, HEPA at $90 per unit, box-fan kit at $70 per kit. All costs are editable planning assumptions in `js/core.js`, not vendor quotes.
+Recurring annual filter costs: MERV 13 at `$100` + `$0.04` per sq ft, HEPA at `$90` per unit, box-fan kit at `$70` per kit. All costs are editable planning assumptions in `js/core.js`, not vendor quotes.

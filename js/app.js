@@ -18,12 +18,6 @@
 
   let lang = 'en';
   let scenario = Core.defaultScenario();
-  /* Room objects whose name the user has typed themselves, tracked by object
-     identity. A language switch never rewrites these names, even when a custom
-     name happens to equal a default room name in the other language. Rooms
-     loaded from storage or a share link are fresh objects, so their names
-     localize by dictionary match only. */
-  const customNamedRooms = new Set();
   let currentPlan = null;
   let curveData = null;
   let curveFocusIndex = -1;
@@ -35,7 +29,6 @@
   let equitySensData = null;
   let equitySensWeight = 2.0;
   let fundingData = null;
-  let fundingExtraInput = 500;
   // The scenario.rooms object shown in the smoke day chart, or null for the average.
   let smokeDayRoom = null;
   let smokeDayInMemo = false;
@@ -72,12 +65,16 @@
      matches a default in either language is dictionary-localized, so switching
      EN to ES and back restores the exact original names across the room table,
      charts, ROI, equity notes, memo, print sheet and CSV exports. Custom
-     user-typed names match no default and are preserved verbatim. */
+     names carry a flag through storage and share links, even if they match a default. */
   function localizeScenarioRoomNames(target) {
     for (const room of target.rooms) {
-      if (customNamedRooms.has(room)) continue;
+      if (room.customName) continue;
       const key = I18n.defaultRoomKeyForName(room.name);
       if (key) room.name = I18n.t(lang, key);
+      else {
+        const number = I18n.defaultRoomNumber(room.name);
+        if (number !== null) room.name = defaultRoomName(number);
+      }
     }
   }
 
@@ -87,6 +84,7 @@
 
   function comparableScenario(raw) {
     const clean = Core.sanitizeScenario(raw);
+    for (const room of clean.rooms) delete room.customName;
     const pm = Core.sanitizePm25(clean.outdoorPm25);
     if (pm.valid) clean.outdoorPm25 = pm.value;
     return clean;
@@ -152,8 +150,6 @@
       const key = el.getAttribute('data-i18n-aria');
       if (key) el.setAttribute('aria-label', t(key));
     }
-    const toggle = $('lang-toggle');
-    toggle.setAttribute('lang', lang === 'en' ? 'es' : 'en');
   }
 
   function validBudget(raw) {
@@ -1085,7 +1081,7 @@
   }
 
   /* Interactive marginal funding explorer. Runs the optimizer at (current budget +
-   * extra) and diffs against the current plan to show only the gains. Read-only. */
+   * extra) and shows both additions and displaced purchases. Read-only. */
   function renderFundingExplorer(plan) {
     const content = $('funding-content');
     const empty = $('funding-empty');
@@ -1097,7 +1093,6 @@
     if (!content || !empty || !error || !summary || !list || !noChanges || !input) return;
     list.textContent = '';
     summary.textContent = '';
-    if (input.value !== String(fundingExtraInput)) input.value = String(fundingExtraInput);
     if (!plan.inputValid || !plan.summary || !FundingExplorer) {
       fundingData = null;
       content.hidden = true;
@@ -1107,16 +1102,17 @@
     }
     empty.hidden = true;
     const raw = input.value.trim();
-    const extra = FundingExplorer.sanitizeExtraBudget(raw);
-    const rawNum = Number(raw);
-    const inputValid = raw !== '' && Number.isFinite(rawNum) && Number.isInteger(rawNum) && rawNum >= 0 && rawNum <= FundingExplorer.MAX_EXTRA;
+    const inputValid = validBudget(raw);
     error.hidden = inputValid;
+    input.setAttribute('aria-invalid', String(!inputValid));
+    if (inputValid) input.removeAttribute('aria-describedby');
+    else input.setAttribute('aria-describedby', error.id);
     if (!inputValid) {
       content.hidden = true;
       fundingData = null;
       return;
     }
-    fundingData = FundingExplorer.computeMarginalFunding(plan, extra);
+    fundingData = FundingExplorer.computeMarginalFunding(plan, raw);
     if (!fundingData) {
       content.hidden = true;
       empty.hidden = false;
@@ -1129,19 +1125,19 @@
       noChanges.textContent = t('funding.noChanges', { amount: money(fundingData.extraBudget) });
     } else {
       noChanges.hidden = true;
-      summary.textContent = t('funding.summary', {
+      summary.textContent = t(fundingData.changes.length === 1 ? 'funding.summaryOne' : 'funding.summary', {
         amount: money(fundingData.extraBudget),
-        count: integer(fundingData.changedCount),
+        count: integer(fundingData.changes.length),
         spent: money(fundingData.additionalSpent),
         total: money(fundingData.expandedBudget),
       });
-      for (const change of fundingData.changes) {
+      for (const change of [...fundingData.changes, ...fundingData.offsets]) {
         const li = document.createElement('li');
         li.textContent = t('funding.changeLine', {
           room: change.roomName,
-          action: formatAction(change.newAction),
-          cost: money(change.additionalCost),
-          reduction: number1(change.pm25Reduction),
+          action: `${formatAction(change.previousAction)} → ${formatAction(change.newAction)}`,
+          cost: (change.additionalCost > 0 ? '+' : '') + money(change.additionalCost),
+          pm: `${number1(change.previousFinalPm25)} → ${number1(change.newFinalPm25)}`,
         });
         list.appendChild(li);
       }
@@ -1399,6 +1395,7 @@
   }
 
   function copyMemoToClipboard() {
+    flushScheduledRender();
     const preview = $('memo-preview');
     const status = $('memo-status');
     if (!preview || !preview.value) return;
@@ -1747,7 +1744,7 @@
   }
 
   function persist() {
-    const payload = { lang, scenario: Core.serializeScenario(scenario) };
+    const payload = { lang, scenario: Core.serializeScenario(currentPlan.scenario) };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
@@ -1756,7 +1753,7 @@
     clearTimeout(hashTimer);
     hashTimer = setTimeout(() => {
       try {
-        const encoded = Core.encodeScenarioHash(scenario, lang);
+        const encoded = Core.encodeScenarioHash(payload.scenario, payload.lang);
         if (location.hash.slice(1) !== encoded) history.replaceState(null, '', `#${encoded}`);
       } catch {
         /* a file URL or privacy mode can reject hash rewriting */
@@ -1797,8 +1794,9 @@
     if (opts.syncControls !== false) syncControls();
     else syncPresetControls();
     const budgetOk = validBudget(scenario.budget);
-    currentPlan = Core.planCampus(scenario);
+    currentPlan = Core.planCampus(scenario, shareRoomNameFallback);
     renderValidation(currentPlan, budgetOk);
+    renderAqi(currentPlan);
     const valid = currentPlan.inputValid && budgetOk;
     $('results-invalid').hidden = valid;
     $('results-content').hidden = !valid;
@@ -1809,6 +1807,9 @@
     updateRoomValidation();
     updateRoomLimit();
     if (!valid) {
+      // Never present or share a sanitized fallback as an approved grant amount.
+      clearTimeout(hashTimer);
+      currentPlan = { inputValid: false, summary: null };
       const statusText = t('status.invalid');
       $('status').textContent = statusText;
       announceStatus(statusText);
@@ -1820,11 +1821,9 @@
       renderTcoPanel(currentPlan);
       renderEquitySensitivity(currentPlan);
       renderFundingExplorer(currentPlan);
-      persist();
       return;
     }
     renderVerdict(currentPlan);
-    renderAqi(currentPlan);
     renderSummary(currentPlan);
     renderImpact(currentPlan.summary);
     renderLifecycle(currentPlan);
@@ -1845,6 +1844,7 @@
   }
 
   function applyPreset(id) {
+    shareLinkBudgetWarning = false;
     scenario = presetScenario(id);
     roomRowsKey = '';
     renderNow({ syncControls: true });
@@ -1912,10 +1912,7 @@
       equitySensWeight = Number.isFinite(raw) ? Math.min(5, Math.max(1, raw)) : 2.0;
       if (currentPlan) renderEquitySensitivity(currentPlan);
     });
-    $('funding-extra').addEventListener('input', (event) => {
-      const raw = event.target.value.trim();
-      const n = Number(raw);
-      fundingExtraInput = Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+    $('funding-extra').addEventListener('input', () => {
       if (currentPlan) renderFundingExplorer(currentPlan);
     });
     $('funding-apply-btn').addEventListener('click', () => {
@@ -1992,7 +1989,7 @@
       if (!Number.isInteger(index) || !field) return;
       setRoomField(index, field, el.value);
       if (field === 'name') {
-        customNamedRooms.add(scenario.rooms[index]);
+        scenario.rooms[index].customName = Boolean(el.value.trim());
         const row = el.closest('tr');
         const remove = row ? row.querySelector('[data-remove-index]') : null;
         if (remove) remove.setAttribute('aria-label', t('aria.removeRoom', { room: el.value.trim() || defaultRoomName(index + 1) }));
