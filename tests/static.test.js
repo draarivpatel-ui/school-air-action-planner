@@ -132,7 +132,7 @@ test('no innerHTML, outerHTML, insertAdjacentHTML, document.write, eval or Funct
 
 test('no inline script, inline handlers or style attributes in the page', () => {
   const scripts = (html.match(/<script/g) || []).length;
-  assert.equal(scripts, 7);
+  assert.equal(scripts, 10);
   assert.ok(!/\son[a-z]+="/i.test(html));
   assert.ok(!/\sstyle="/i.test(html));
   assert.ok(!/<style/i.test(html));
@@ -471,8 +471,8 @@ for (const [fg, bg] of barPairs) {
   });
 }
 
-test('service worker cache name is bumped to v2026-12-30-v10', () => {
-  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-30-v10'"), 'cache version bumped');
+test('service worker cache name is bumped to v2026-12-30-v11', () => {
+  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-30-v11'"), 'cache version bumped');
 });
 
 test('compact print sheet table text is at least 9pt for legibility', () => {

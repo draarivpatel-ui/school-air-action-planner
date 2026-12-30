@@ -22,6 +22,9 @@ The tool solves an exact optimization problem: given the budget, which combinati
 - **Radically transparent.** Every assumption is documented in the source. Filtration factors cite ASHRAE 52.2-2017 minimums. Costs are editable planning values, not hidden constants.
 - **Honest by design.** The tool states clearly what it does not do: it is not medical advice, not a sensor feed, not a substitute for an HVAC professional. AI coding tools wrote most of the code and tests under solo human direction.
 - **Bilingual from day one.** Full English and Spanish support with localized room names, interface, print proposal, and grant memo.
+- **Multi-year budget clarity.** A five-year total cost of ownership panel shows year-by-year costs for the actual selected plan, so a school board sees the full maintenance commitment, not just year 1.
+- **Equity sensitivity analysis.** A read-only what-if view re-runs the optimizer with vulnerability-weighted student-hours for nurse offices and portable classrooms, showing exactly how the allocation would shift under an equity-focused objective without changing the default plan.
+- **Interactive funding explorer.** Type any extra dollar amount and see exactly what additional interventions it would buy, with per-room costs and modeled PM2.5 reductions.
 
 ## Community impact potential
 
@@ -33,7 +36,7 @@ The tool solves an exact optimization problem: given the budget, which combinati
 ## Feasibility
 
 - Zero dependencies, zero build step, zero cost to host. The entire app is static files on any web host or even a USB stick.
-- 353 automated tests verify the physics, optimizer, accessibility, privacy, and bilingual parity.
+- 394 automated tests verify the physics, optimizer, accessibility, privacy, and bilingual parity.
 - Works offline after first load via a service worker. No user data leaves the device.
 
 ## Honest limitations
@@ -44,7 +47,7 @@ The tool solves an exact optimization problem: given the budget, which combinati
 
 ## Verification
 
-- 353 of 353 Node tests pass (physics, optimizer, CSV safety, i18n parity, accessibility, privacy)
+- 394 of 394 Node tests pass (physics, optimizer, CSV safety, i18n parity, accessibility, privacy)
 - 246 of 246 headless browser checks pass (desktop, mobile, print, offline, dark mode)
 - WCAG 2.1 AA contrast in light and dark modes
 - OWASP CSV formula-injection neutralization on all exports

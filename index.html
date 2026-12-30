@@ -27,6 +27,9 @@
 <script src="js/stress-test.js" defer></script>
 <script src="js/smoke-day.js" defer></script>
 <script src="js/memo-builder.js" defer></script>
+<script src="js/tco-panel.js" defer></script>
+<script src="js/equity-sensitivity.js" defer></script>
+<script src="js/funding-explorer.js" defer></script>
 <script src="js/i18n.js" defer></script>
 <script src="js/app.js" defer></script>
 </head>
@@ -359,6 +362,65 @@
             <p class="help" id="smoke-day-empty" hidden data-i18n="smokeDay.noData">Add a room with students and hours to run the smoke day.</p>
           </section>
 
+          <section class="card tco-card" aria-labelledby="tco-heading">
+            <h2 id="tco-heading" data-i18n="tco.heading">Five-year plan cost (TCO)</h2>
+            <p class="help" data-i18n="tco.help">The total cost of ownership for the exact selected plan over five years. Year 1 carries first-year purchase and installation costs. Years 2 through 5 carry recurring annual filter and maintenance costs. All figures use the selected cost case and come directly from the cost model in the source.</p>
+            <p id="tco-campus-line"></p>
+            <div id="tco-content">
+              <h3 data-i18n="tco.perRoomHeading">Per-room breakdown</h3>
+              <ul class="tco-list" id="tco-list"></ul>
+            </div>
+            <p class="help" id="tco-empty" hidden data-i18n="tco.noData">Enter valid scenario inputs to see the five-year plan cost.</p>
+          </section>
+
+          <section class="card equity-sens-card" aria-labelledby="equity-sens-heading">
+            <h2 id="equity-sens-heading" data-i18n="equitySens.heading">Equity-weighted sensitivity view</h2>
+            <p class="help" data-i18n="equitySens.help">Re-runs the exact optimizer with vulnerability-weighted student-hours for nurse offices and portable classrooms. This is a read-only sensitivity view: the default plan above never changes. Use it to see how the allocation would shift if high-sensitivity rooms were prioritized.</p>
+            <div class="equity-sens-controls">
+              <label class="field-label" for="equity-sens-weight" data-i18n="equitySens.weightLabel">Weight for nurse and portable rooms</label>
+              <input id="equity-sens-weight" type="number" inputmode="decimal" min="1" max="5" step="0.5" value="2">
+            </div>
+            <div id="equity-sens-content">
+              <div class="equity-sens-columns">
+                <div>
+                  <h3 data-i18n="equitySens.defaultHeading">Default plan (unweighted)</h3>
+                  <p id="equity-sens-default-summary"></p>
+                </div>
+                <div>
+                  <h3 id="equity-sens-weighted-heading"></h3>
+                  <p id="equity-sens-weighted-summary"></p>
+                </div>
+              </div>
+              <div id="equity-sens-changes">
+                <h3 id="equity-sens-changes-heading"></h3>
+                <ul class="equity-sens-list" id="equity-sens-list"></ul>
+              </div>
+              <p class="help" id="equity-sens-no-changes" hidden data-i18n="equitySens.noChanges">No room would gain or lose funding at this weight.</p>
+            </div>
+            <p class="help" data-i18n="equitySens.disclaimer">Sensitivity view only. The default optimizer result and all default numbers are unchanged.</p>
+            <p class="pm-error" id="equity-sens-empty" role="alert" hidden data-i18n="equitySens.noData">Enter valid scenario inputs to see the equity-weighted sensitivity view.</p>
+          </section>
+
+          <section class="card funding-card" aria-labelledby="funding-heading">
+            <h2 id="funding-heading" data-i18n="funding.heading">What does more funding buy?</h2>
+            <p class="help" data-i18n="funding.help">Enter an extra dollar amount to see exactly what additional interventions that funding would buy on top of the current plan. The optimizer re-runs at the higher budget and the diff shows only the gains. Read-only: your current plan and inputs never change.</p>
+            <div class="funding-controls">
+              <label class="visually-hidden" for="funding-extra" data-i18n="funding.inputLabel">Extra budget amount in whole dollars</label>
+              <div class="money-box">
+                <span aria-hidden="true">$</span>
+                <input id="funding-extra" type="number" inputmode="numeric" min="0" max="100000" step="1" value="500">
+              </div>
+              <button type="button" class="secondary" id="funding-apply-btn" data-i18n="funding.applyButton">Show what it buys</button>
+            </div>
+            <p class="pm-error" id="funding-error" role="alert" hidden data-i18n="funding.invalidAmount">Enter a whole-dollar amount from 0 to 100000.</p>
+            <div id="funding-content">
+              <p id="funding-summary"></p>
+              <ul class="funding-list" id="funding-list"></ul>
+              <p class="help" id="funding-no-changes" hidden data-i18n="funding.noChanges">No additional rooms would be funded with {amount} extra in this scenario.</p>
+            </div>
+            <p class="pm-error" id="funding-empty" role="alert" hidden data-i18n="funding.noData">Enter valid scenario inputs to use the funding explorer.</p>
+          </section>
+
           <section class="card methods" aria-labelledby="methods-heading">
             <h2 id="methods-heading" data-i18n="methods.heading">Transparent planning method</h2>
             <p data-i18n="methods.optimizer">The optimizer evaluates a finite menu of MERV 13 and portable-unit packages for each room, then solves a multiple-choice knapsack exactly in whole dollars. The objective is the largest reduction in student-hours of exposure above 9.0 µg/m³.</p>
@@ -444,6 +506,7 @@
   <footer>
     <p data-i18n="print.signature">Prepared for review by school staff, PTA members or facilities leadership.</p>
     <p data-i18n="print.pageNote">All values are modeled planning estimates, not quotes, measurements or medical advice.</p>
+    <p data-i18n="print.aiDisclosure">AI coding tools wrote most of the code and tests under solo human direction.</p>
   </footer>
 </section>
 </body>

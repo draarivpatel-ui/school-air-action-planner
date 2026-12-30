@@ -385,6 +385,14 @@ tbody tr:last-child td { border-bottom: 0; }
 .roi-list, .next-list { margin: 12px 0 0; padding-left: 1.45rem; display: grid; gap: 8px; }
 .roi-list li, .next-list li { padding-left: 3px; }
 .roi-list strong, .next-list strong { font-weight: 750; }
+.tco-list, .equity-sens-list, .funding-list { margin: 12px 0 0; padding-left: 1.45rem; display: grid; gap: 8px; }
+.tco-list li, .equity-sens-list li, .funding-list li { padding-left: 3px; }
+.equity-sens-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.equity-sens-controls input { width: 80px; min-height: 44px; border: 1.5px solid var(--rule-strong); border-radius: 9px; background: var(--field); color: var(--ink); padding: 6px 10px; font: inherit; }
+.equity-sens-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 12px; }
+.equity-sens-columns h3 { margin: 0 0 6px; }
+.funding-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+.funding-controls .money-box { max-width: 220px; }
 .plan-table { min-width: 760px; }
 .plan-table td:nth-child(1), .plan-table td:nth-child(4), .plan-table td:nth-child(5), .plan-table td:nth-child(6), .plan-table td:nth-child(7) { text-align: right; white-space: nowrap; }
 .target-met { color: var(--good-edge); font-weight: 750; }
@@ -412,7 +420,7 @@ tbody tr:last-child td { border-bottom: 0; }
   .presets { flex-basis: 100%; }
   .controls { grid-template-columns: 1fr; }
   .section-head { flex-direction: column; }
-  .summary-grid, .two-col, .smoke-day-strip { grid-template-columns: 1fr; }
+  .summary-grid, .two-col, .smoke-day-strip, .equity-sens-columns { grid-template-columns: 1fr; }
   .aqi-layout { grid-template-columns: 1fr; }
   .aqi-block { max-width: 260px; }
   .card { padding: 15px; }

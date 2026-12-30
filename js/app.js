@@ -6,6 +6,9 @@
   const StressTest = window.SchoolAirStressTest;
   const SmokeDay = window.SchoolAirSmokeDay;
   const MemoBuilder = window.SchoolAirMemoBuilder;
+  const TcoPanel = window.SchoolAirTcoPanel;
+  const EquitySensitivity = window.SchoolAirEquitySensitivity;
+  const FundingExplorer = window.SchoolAirFundingExplorer;
   const I18n = window.SchoolAirI18n;
   const STORAGE_KEY = 'school-air-action-planner-v2';
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -28,6 +31,11 @@
   let equityData = null;
   let smokeDayData = null;
   let smokeDayKey = 'heavy';
+  let tcoData = null;
+  let equitySensData = null;
+  let equitySensWeight = 2.0;
+  let fundingData = null;
+  let fundingExtraInput = 500;
   // The scenario.rooms object shown in the smoke day chart, or null for the average.
   let smokeDayRoom = null;
   let smokeDayInMemo = false;
@@ -966,6 +974,180 @@
     }
   }
 
+  /* Multi-year plan TCO panel. Reads the exact selected plan's first-year and
+     recurring annual costs from core.js and presents them year by year. Purely
+     additive: it never modifies the plan or the scenario. */
+  function renderTcoPanel(plan) {
+    const campusLine = $('tco-campus-line');
+    const content = $('tco-content');
+    const list = $('tco-list');
+    const empty = $('tco-empty');
+    if (!campusLine || !content || !list || !empty) return;
+    list.textContent = '';
+    campusLine.textContent = '';
+    if (!plan.inputValid || !plan.summary || !TcoPanel) {
+      tcoData = null;
+      content.hidden = true;
+      empty.hidden = false;
+      return;
+    }
+    tcoData = TcoPanel.computePlanTco(plan);
+    if (!tcoData || !tcoData.rooms.length) {
+      content.hidden = true;
+      empty.hidden = false;
+      empty.textContent = t('tco.noFunded');
+      return;
+    }
+    empty.hidden = true;
+    content.hidden = false;
+    campusLine.textContent = t('tco.campusLine', {
+      first: money(tcoData.firstYearTotal),
+      annual: money(tcoData.recurringAnnual),
+      years: integer(tcoData.years),
+      total: money(tcoData.totalTco),
+    });
+    for (const room of tcoData.rooms) {
+      const li = document.createElement('li');
+      li.textContent = t('tco.roomLine', {
+        room: room.room.name,
+        action: formatAction(room.action),
+        first: money(room.firstYear),
+        annual: money(room.annual),
+        total: money(room.total),
+        years: integer(tcoData.years),
+      });
+      list.appendChild(li);
+    }
+  }
+
+  /* Equity-weighted sensitivity view. Re-runs the optimizer with weighted
+   * student-hours for sensitive rooms and shows a side-by-side diff. Read-only:
+   * the default plan and scenario are never modified. */
+  function renderEquitySensitivity(plan) {
+    const content = $('equity-sens-content');
+    const empty = $('equity-sens-empty');
+    const defaultSummary = $('equity-sens-default-summary');
+    const weightedHeading = $('equity-sens-weighted-heading');
+    const weightedSummary = $('equity-sens-weighted-summary');
+    const changesHeading = $('equity-sens-changes-heading');
+    const list = $('equity-sens-list');
+    const noChanges = $('equity-sens-no-changes');
+    const weightInput = $('equity-sens-weight');
+    if (!content || !empty || !defaultSummary || !weightedHeading || !weightedSummary
+      || !changesHeading || !list || !noChanges || !weightInput) return;
+    list.textContent = '';
+    if (weightInput.value !== String(equitySensWeight)) weightInput.value = String(equitySensWeight);
+    if (!plan.inputValid || !plan.summary || !EquitySensitivity) {
+      equitySensData = null;
+      content.hidden = true;
+      empty.hidden = false;
+      return;
+    }
+    equitySensData = EquitySensitivity.computeEquitySensitivity(plan.scenario, equitySensWeight);
+    if (!equitySensData || !equitySensData.weightedPlan) {
+      content.hidden = true;
+      empty.hidden = false;
+      return;
+    }
+    empty.hidden = true;
+    content.hidden = false;
+    const dp = equitySensData.defaultPlan;
+    const wp = equitySensData.weightedPlan;
+    defaultSummary.textContent = t('equitySens.defaultSummary', {
+      rooms: integer(dp.fundedRooms),
+      spent: money(dp.spent),
+      remaining: money(dp.remaining),
+    });
+    weightedHeading.textContent = t('equitySens.weightedHeading', { weight: number1(equitySensData.weight) });
+    weightedSummary.textContent = t('equitySens.defaultSummary', {
+      rooms: integer(wp.fundedRooms),
+      spent: money(wp.spent),
+      remaining: money(wp.remaining),
+    });
+    if (equitySensData.changedCount === 0) {
+      changesHeading.textContent = '';
+      noChanges.hidden = false;
+    } else {
+      noChanges.hidden = true;
+      changesHeading.textContent = t('equitySens.changesHeading', { count: integer(equitySensData.changedCount) });
+      for (const change of equitySensData.changes) {
+        const li = document.createElement('li');
+        li.textContent = t('equitySens.changeLine', {
+          room: change.roomName,
+          defaultAction: formatAction(change.defaultAction),
+          defaultCost: money(change.defaultCost),
+          weightedAction: formatAction(change.weightedAction),
+          weightedCost: money(change.weightedCost),
+        });
+        list.appendChild(li);
+      }
+    }
+  }
+
+  /* Interactive marginal funding explorer. Runs the optimizer at (current budget +
+   * extra) and diffs against the current plan to show only the gains. Read-only. */
+  function renderFundingExplorer(plan) {
+    const content = $('funding-content');
+    const empty = $('funding-empty');
+    const error = $('funding-error');
+    const summary = $('funding-summary');
+    const list = $('funding-list');
+    const noChanges = $('funding-no-changes');
+    const input = $('funding-extra');
+    if (!content || !empty || !error || !summary || !list || !noChanges || !input) return;
+    list.textContent = '';
+    summary.textContent = '';
+    if (input.value !== String(fundingExtraInput)) input.value = String(fundingExtraInput);
+    if (!plan.inputValid || !plan.summary || !FundingExplorer) {
+      fundingData = null;
+      content.hidden = true;
+      empty.hidden = false;
+      error.hidden = true;
+      return;
+    }
+    empty.hidden = true;
+    const raw = input.value.trim();
+    const extra = FundingExplorer.sanitizeExtraBudget(raw);
+    const rawNum = Number(raw);
+    const inputValid = raw !== '' && Number.isFinite(rawNum) && Number.isInteger(rawNum) && rawNum >= 0 && rawNum <= FundingExplorer.MAX_EXTRA;
+    error.hidden = inputValid;
+    if (!inputValid) {
+      content.hidden = true;
+      fundingData = null;
+      return;
+    }
+    fundingData = FundingExplorer.computeMarginalFunding(plan, extra);
+    if (!fundingData) {
+      content.hidden = true;
+      empty.hidden = false;
+      return;
+    }
+    content.hidden = false;
+    if (fundingData.changedCount === 0) {
+      summary.textContent = '';
+      noChanges.hidden = false;
+      noChanges.textContent = t('funding.noChanges', { amount: money(fundingData.extraBudget) });
+    } else {
+      noChanges.hidden = true;
+      summary.textContent = t('funding.summary', {
+        amount: money(fundingData.extraBudget),
+        count: integer(fundingData.changedCount),
+        spent: money(fundingData.additionalSpent),
+        total: money(fundingData.expandedBudget),
+      });
+      for (const change of fundingData.changes) {
+        const li = document.createElement('li');
+        li.textContent = t('funding.changeLine', {
+          room: change.roomName,
+          action: formatAction(change.newAction),
+          cost: money(change.additionalCost),
+          reduction: number1(change.pm25Reduction),
+        });
+        list.appendChild(li);
+      }
+    }
+  }
+
   /* Wildfire smoke day simulator. The scenario buttons, room picker and memo toggle are
      local view state: they never change the outdoor input, the plan, the share link or
      the print sheet. */
@@ -1635,6 +1817,9 @@
       renderStressTest(currentPlan);
       smokeDayData = null;
       renderMemoBuilder(currentPlan);
+      renderTcoPanel(currentPlan);
+      renderEquitySensitivity(currentPlan);
+      renderFundingExplorer(currentPlan);
       persist();
       return;
     }
@@ -1652,6 +1837,9 @@
     renderPlanTable(currentPlan.summary);
     renderNext(currentPlan.summary);
     renderTarget(currentPlan);
+    renderTcoPanel(currentPlan);
+    renderEquitySensitivity(currentPlan);
+    renderFundingExplorer(currentPlan);
     renderPrint(currentPlan);
     persist();
   }
@@ -1718,6 +1906,21 @@
       flushScheduledRender();
       renderMemoBuilder(currentPlan);
       $('memo-status').textContent = t(smokeDayInMemo ? 'smokeDay.memoAdded' : 'smokeDay.memoRemoved');
+    });
+    $('equity-sens-weight').addEventListener('input', (event) => {
+      const raw = Number(event.target.value);
+      equitySensWeight = Number.isFinite(raw) ? Math.min(5, Math.max(1, raw)) : 2.0;
+      if (currentPlan) renderEquitySensitivity(currentPlan);
+    });
+    $('funding-extra').addEventListener('input', (event) => {
+      const raw = event.target.value.trim();
+      const n = Number(raw);
+      fundingExtraInput = Number.isFinite(n) && n >= 0 ? Math.round(n) : 0;
+      if (currentPlan) renderFundingExplorer(currentPlan);
+    });
+    $('funding-apply-btn').addEventListener('click', () => {
+      flushScheduledRender();
+      if (currentPlan) renderFundingExplorer(currentPlan);
     });
     $('lang-toggle').addEventListener('click', () => {
       lang = lang === 'en' ? 'es' : 'en';
@@ -1926,7 +2129,7 @@
   }
 
   function init() {
-    if (!Core || !I18n || !BudgetCurve || !StressTest || !SmokeDay || !MemoBuilder) return;
+    if (!Core || !I18n || !BudgetCurve || !StressTest || !SmokeDay || !MemoBuilder || !TcoPanel || !EquitySensitivity || !FundingExplorer) return;
     loadInitialState();
     localizeDefaultRoomNames();
     bindEvents();
