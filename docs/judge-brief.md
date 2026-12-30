@@ -20,7 +20,7 @@ The tool solves an exact optimization problem: given the budget, which combinati
 
 - **Exact, not approximate.** The optimizer solves a multiple-choice knapsack problem in whole dollars using dynamic programming. Every dollar is accounted for. The plan never exceeds the budget.
 - **Radically transparent.** Every assumption is documented in the source. Filtration factors cite ASHRAE 52.2-2017 minimums. Costs are editable planning values, not hidden constants.
-- **Honest by design.** The tool states clearly what it does not do: it is not medical advice, not a sensor feed, not a substitute for an HVAC professional. AI coding tools wrote most of the code and tests under solo human direction.
+- **Honest by design.** The tool states clearly what it does not do: it is not medical advice, not a sensor feed, not a substitute for an HVAC professional. AI coding tools wrote most of the code and tests.
 - **Bilingual from day one.** Full English and Spanish support with localized room names, interface, print proposal, and grant memo.
 - **Multi-year budget clarity.** A five-year total cost of ownership panel shows year-by-year costs for the actual selected plan, so a school board sees the full maintenance commitment, not just year 1.
 - **Equity sensitivity analysis.** A read-only what-if view re-runs the optimizer with vulnerability-weighted student-hours for nurse offices and portable classrooms, showing exactly how the allocation would shift under an equity-focused objective without changing the default plan.
