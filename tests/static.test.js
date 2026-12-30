@@ -471,8 +471,8 @@ for (const [fg, bg] of barPairs) {
   });
 }
 
-test('service worker cache name is bumped to v2026-12-29-v9', () => {
-  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-29-v9'"), 'cache version bumped');
+test('service worker cache name is bumped to v2026-12-30-v10', () => {
+  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-30-v10'"), 'cache version bumped');
 });
 
 test('compact print sheet table text is at least 9pt for legibility', () => {
