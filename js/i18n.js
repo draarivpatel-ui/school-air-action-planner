@@ -8,6 +8,7 @@
     en: {
       'meta.description': 'Allocate a school clean-air grant across rooms with transparent HVAC, MERV and portable HEPA planning math. Offline and no login.',
       'app.title': 'School Air Action Planner',
+      'app.aiDisclosure': 'AI coding tools wrote most of the code and tests.',
       'actions.label': 'Actions',
       'lang.switch': 'Español',
       'lang.switchLabel': 'Cambiar a español',
@@ -362,6 +363,7 @@
     es: {
       'meta.description': 'Distribuya una subvención de aire limpio entre salones con matemáticas transparentes de HVAC, MERV y HEPA portátil. Sin conexión y sin cuenta.',
       'app.title': 'Plan de aire limpio escolar',
+      'app.aiDisclosure': 'AI coding tools wrote most of the code and tests.',
       'actions.label': 'Acciones',
       'lang.switch': 'Inglés',
       'lang.switchLabel': 'Cambiar a inglés',

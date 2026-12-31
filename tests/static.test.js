@@ -471,8 +471,32 @@ for (const [fg, bg] of barPairs) {
   });
 }
 
-test('service worker cache name is bumped to v2026-12-30-v13', () => {
-  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-30-v13'"), 'cache version bumped');
+test('service worker cache name is bumped to v2026-12-30-v14', () => {
+  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-30-v14'"), 'cache version bumped');
+});
+
+test('visible on-screen AI disclosure footer shows the verbatim disclosure and is hidden in print while print keeps its own', () => {
+  // The screen footer sits inside the interactive .app div, after </main>, with the verbatim English disclosure.
+  const appStart = html.indexOf('<div class="app" id="app">');
+  const mainEnd = html.indexOf('</main>');
+  const footerPos = html.indexOf('<footer class="app-footer no-print">');
+  assert.ok(appStart > 0 && footerPos > mainEnd && mainEnd > appStart, 'screen footer sits inside .app after main');
+  assert.ok(/<footer class="app-footer no-print">\s*<p lang="en" data-i18n="app\.aiDisclosure">AI coding tools wrote most of the code and tests\.<\/p>\s*<\/footer>/.test(html), 'screen footer carries the verbatim disclosure with lang="en"');
+  // Print hides the footer two ways: the whole .app is hidden, and .no-print has an explicit rule.
+  const print = css.slice(css.indexOf('@media print'));
+  assert.ok(/\.app \{ display: none !important; \}/.test(print), 'print hides the interactive app');
+  assert.ok(/\.no-print \{ display: none !important; \}/.test(print), 'no-print is explicitly hidden in print');
+  // The print sheet retains its own disclosure line so print stays strictly one page with no duplicate.
+  assert.ok(html.includes('<p lang="en" data-i18n="print.aiDisclosure">AI coding tools wrote most of the code and tests.</p>'), 'print sheet keeps its own aiDisclosure line');
+  // Screen footer has its own screen styles and stays visible on screen (not display:none outside print).
+  assert.ok(/\.app-footer \{ margin-top: 28px; padding-top: 14px; border-top: 1px solid var\(--rule\); \}/.test(css), 'screen footer has visible screen styles');
+  assert.ok(!/\.app-footer \{[^}]*display: none/.test(css.slice(0, css.indexOf('@media print'))), 'screen footer is not hidden on screen');
+  // i18n parity: both languages carry the key with the verbatim English text, matching the print.aiDisclosure pattern.
+  const I18n = require('../js/i18n.js');
+  for (const lang of ['en', 'es']) {
+    assert.equal(I18n.t(lang, 'app.aiDisclosure'), 'AI coding tools wrote most of the code and tests.', `${lang} app.aiDisclosure`);
+    assert.equal(I18n.t(lang, 'print.aiDisclosure'), 'AI coding tools wrote most of the code and tests.', `${lang} print.aiDisclosure`);
+  }
 });
 
 test('compact print sheet table text is at least 9pt for legibility', () => {
