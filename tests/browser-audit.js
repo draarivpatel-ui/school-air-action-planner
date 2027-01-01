@@ -388,7 +388,7 @@ async function auditDesktop(cdp, base) {
   check('desktop: outdoor AQI is the verified 224 Very Unhealthy result', await page.eval("document.getElementById('aqi-value').textContent === '224' && document.getElementById('aqi-cat').textContent === 'Very Unhealthy'"));
   check('desktop: the unspent remainder names the remainder and the budget on screen and in print', await page.eval("document.getElementById('m-remaining').textContent === '$2 of the $1,500 budget is unspent after this plan.' && document.getElementById('s-budget').textContent === '$1,498 of $1,500 planned in the Middle estimate cost case across 4 rooms. $2 unspent.'"));
   const verdictBox = await page.eval("(() => { const el = document.getElementById('verdict-line'); const r = el.getBoundingClientRect(); return { top: Math.round(r.top), text: el.textContent }; })()");
-  check('desktop: live Classroom Air Verdict renders above the fold within 800px', verdictBox.top < 800 && verdictBox.text.includes('Very Unhealthy') && verdictBox.text.includes('AQI 224') && verdictBox.text.includes('4 rooms funded for $1,498') && verdictBox.text.includes('77.1') && verdictBox.text.includes('32.4'), `top=${verdictBox.top} text=${verdictBox.text.slice(0, 120)}`);
+  check('desktop: live Classroom Air Verdict renders above the fold within 800px', verdictBox.top < 800 && verdictBox.text.includes('Very Unhealthy') && verdictBox.text.includes('AQI 224') && verdictBox.text.includes('$1,498 funds 4 of 8 rooms') && verdictBox.text.includes('77.1') && verdictBox.text.includes('32.4') && verdictBox.text.includes('76.7 to 54.8'), `top=${verdictBox.top} text=${verdictBox.text.slice(0, 120)}`);
   check('desktop: verdict uses plain human language not invented index units', await page.eval("!document.getElementById('verdict-line').textContent.includes('exposure-index') && !document.getElementById('verdict-line').textContent.includes('index points')"));
   check('desktop: five-year lifecycle cost comparison renders from the engine model', await page.eval("document.getElementById('lifecycle-copy').textContent.includes('$800') && document.getElementById('lifecycle-copy').textContent.includes('$440') && document.getElementById('lifecycle-copy').textContent.includes('per cfm')"));
   await layoutChecks(page, 'desktop');
@@ -431,7 +431,7 @@ async function auditDesktop(cdp, base) {
       && changes[3].textContent.includes('→') && document.getElementById('funding-summary').textContent.includes('$483');
   })()`));
   await checkDefaultSheet(page, 'en');
-  await page.shot('desktop-en-demo.png', true);
+  await page.shot('desktop-en-demo.png', false);
   const pdfEn = await page.send('Page.printToPDF', { printBackground: true, paperWidth: 8.5, paperHeight: 11, marginTop: 0.5, marginBottom: 0.5, marginLeft: 0.5, marginRight: 0.5 });
   writeFileSync(join(OUT, 'action-sheet-en.pdf'), Buffer.from(pdfEn.data, 'base64'));
   const pdfTextEn = Buffer.from(pdfEn.data, 'base64').toString('latin1');
@@ -442,7 +442,7 @@ async function auditDesktop(cdp, base) {
   await waitForAppCompute(page);
   check('desktop: Spanish switch renders Spanish interface text', await page.eval("document.documentElement.lang === 'es' && document.getElementById('rooms-heading').textContent.includes('Inventario')"));
   check('desktop: Spanish switch keeps the same computed wildfire plan', await page.eval("document.getElementById('m-cost').textContent.includes('1,498') && document.getElementById('m-rooms').textContent.trim() === '4'"));
-  check('desktop: verdict text is localized rather than left in English', await page.eval("document.getElementById('verdict-line').textContent.includes('ICA 224') && document.getElementById('verdict-line').textContent.includes('salones financiados')"));
+  check('desktop: verdict text is localized rather than left in English', await page.eval("document.getElementById('verdict-line').textContent.includes('ICA 224') && document.getElementById('verdict-line').textContent.includes('4 de 8 salones')"));
   check('desktop: the unspent remainder sentence is translated', await page.eval("document.getElementById('m-remaining').textContent === 'Quedan $2 del presupuesto de $1,500 sin gastar después de este plan.' && document.getElementById('s-budget').textContent === '$1,498 de $1,500 planificados en el caso de costo Estimación media en 4 salones. Quedan $2 sin gastar.'"));
   check('desktop: Spanish stress-test heading and table are translated', await page.eval("document.getElementById('stress-heading').textContent.includes('estrés') && document.getElementById('stress-body').textContent.includes('Muy insalubre')"));
   check('desktop: Spanish equity check is translated', await page.eval("document.getElementById('equity-heading').textContent.includes('equidad') && document.getElementById('equity-list').textContent.length > 20"));
@@ -463,7 +463,7 @@ async function auditDesktop(cdp, base) {
   const pdfTextEs = Buffer.from(pdfEs.data, 'base64').toString('latin1');
   const pagesEs = (pdfTextEs.match(/\/Type\s*\/Page[^s]/g) || []).length;
   check('desktop: printable Spanish proposal renders to one US Letter PDF page', pagesEs === 1, `${pagesEs} pages`);
-  await page.shot('desktop-es-demo.png', true);
+  await page.shot('desktop-es-demo.png', false);
   await page.click('#lang-toggle');
   await waitForAppCompute(page);
   check('desktop: switching back restores English', await page.eval("document.documentElement.lang === 'en' && document.querySelector('h1').textContent === 'School Air Action Planner'"));
@@ -479,10 +479,12 @@ async function auditDesktop(cdp, base) {
   check('desktop: invalid extra budgets stay editable without rounding or showing purchases',
     invalidExtras.every(Boolean) && await page.eval("document.getElementById('funding-error').hidden && !document.getElementById('funding-content').hidden"));
 
-  const hit = await page.click('#demo-btn');
+  check('desktop: fine smoke changes the library purchase', await page.eval("document.getElementById('smoke-detail').textContent.includes('Library') && document.getElementById('smoke-detail').textContent.includes('55.2')"));
+  await page.setInput('#budget-input', '2500');
   await waitForAppCompute(page);
-  check('desktop: real click on the demo button hits the intended control', hit);
-  check('desktop: demo click recomputes the verified allocation', await page.eval("document.getElementById('m-cost').textContent.includes('1,498')"));
+  check('desktop: higher budget keeps the list but changes the average', await page.eval("document.getElementById('smoke-detail').textContent.includes('41.8') && document.getElementById('smoke-result').textContent.includes('same purchases')"));
+  await page.setInput('#budget-input', '1500');
+  await waitForAppCompute(page);
   await page.eval("document.querySelector('.skip').focus()");
   await page.frame();
   const skipHit = await page.click('.skip');
@@ -662,6 +664,11 @@ async function auditDesktop(cdp, base) {
   check('desktop: memo copy button announces through the live region', await page.eval("document.getElementById('memo-status').textContent.length > 0"));
   check('desktop: memo copy click produces no page error', page.errors.length === 0, page.errors.join(' | '));
 
+  await page.eval("window.confirm = () => { window.asked = true; return false; }");
+  await page.click('input[name="preset"][value="wildfire"]');
+  await waitForAppCompute(page);
+  check('desktop: cancelling a preset preserves edited rooms and the custom selection', await page.eval(`window.asked && document.querySelectorAll('#rooms-body tr').length === 11 && document.querySelector('input[name="preset"]:checked').value === 'custom'`));
+  await page.eval("window.confirm = () => true");
   const pasted = Core.encodeScenarioHash(twelveRoomScenario({ longNames: true, allowBoxKits: true, budget: 6000, outdoorPm25: 148.6 }), 'es');
   await page.eval(`(() => { location.hash = ${JSON.stringify(pasted)}; })()`);
   await waitForAppCompute(page);
@@ -820,7 +827,7 @@ async function auditMobile(cdp, base) {
   check('mobile: page renders at phone size', await page.eval("document.querySelector('h1').getBoundingClientRect().width > 100"));
   check('mobile: demo allocation computes', await page.eval("document.getElementById('m-cost').textContent.includes('1,498')"));
   const mobileVerdict = await page.eval("(() => { const el = document.getElementById('verdict-line'); const r = el.getBoundingClientRect(); return { top: Math.round(r.top), text: el.textContent }; })()");
-  check('mobile: live Classroom Air Verdict renders above the fold within 844px', mobileVerdict.top < 844 && mobileVerdict.text.includes('4 rooms funded for $1,498'), `top=${mobileVerdict.top}`);
+  check('mobile: live Classroom Air Verdict renders above the fold within 844px', mobileVerdict.top < 844 && mobileVerdict.text.includes('$1,498 funds 4 of 8 rooms'), `top=${mobileVerdict.top}`);
   await layoutChecks(page, 'mobile');
   check('mobile: room inventory uses an internal scroll region rather than page overflow', await page.eval("document.querySelector('.rooms-card .table-wrap').scrollWidth > document.querySelector('.rooms-card .table-wrap').clientWidth && document.documentElement.scrollWidth <= document.documentElement.clientWidth"));
   check('mobile: memo preview renders and memo buttons are enabled', await page.eval("(() => { const el = document.getElementById('memo-preview'); return !el.hidden && el.value.length > 200 && !document.getElementById('memo-copy-btn').disabled && !document.getElementById('memo-csv-btn').disabled; })()"));
@@ -835,9 +842,9 @@ async function auditMobile(cdp, base) {
   await page.eval("document.getElementById('results').scrollIntoView({ block: 'start' })");
   await page.frame();
   await page.shot('mobile-en-results.png', false);
-  await page.click('#demo-btn');
+  await page.click('input[name="preset"][value="moderate"]');
   await waitForAppCompute(page);
-  check('mobile: real click still recomputes without errors', await page.eval("document.getElementById('m-cost').textContent.includes('1,498')"));
+  check('mobile: switching the preset recomputes the moderate example', await page.eval("document.getElementById('pm-number').value === '38.2'"));
   check('mobile: zero console and page errors', page.errors.length === 0, page.errors.join(' | '));
   await closePage(cdp, handle);
 }
@@ -913,7 +920,7 @@ async function auditDarkMode(cdp, base) {
   check('dark: page renders with dark color scheme', await page.eval("matchMedia('(prefers-color-scheme: dark)').matches && getComputedStyle(document.documentElement).colorScheme.includes('dark')"));
   check('dark: body background is dark', await page.eval("(() => { const bg = getComputedStyle(document.body).backgroundColor; const m = bg.match(/\\d+/g).map(Number); const lum = 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]; return lum < 128; })()"));
   check('dark: demo allocation still computes', await page.eval("document.getElementById('m-cost').textContent.includes('1,498')"));
-  check('dark: verdict strip renders above the fold', await page.eval("document.getElementById('verdict-line').getBoundingClientRect().top < 800 && document.getElementById('verdict-line').textContent.includes('4 rooms funded')"));
+  check('dark: verdict strip renders above the fold', await page.eval("document.getElementById('verdict-line').getBoundingClientRect().top < 800 && document.getElementById('verdict-line').textContent.includes('funds 4 of 8 rooms')"));
   const overflow = await overflowState(page);
   check('dark: zero horizontal overflow', overflow.pass, `scrollWidth ${overflow.scrollWidth}, clientWidth ${overflow.clientWidth}`);
   check('dark: zero console and page errors', page.errors.length === 0, page.errors.join(' | '));

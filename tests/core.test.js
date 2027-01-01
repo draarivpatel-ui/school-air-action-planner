@@ -481,13 +481,17 @@ test('the summary reports the unspent remainder and never a negative one', () =>
   }
 });
 
-test('the room inventory limit is twelve and a longer shared scenario is cut to it', () => {
+test('the room inventory limit is twelve and larger plans and shared inventories are rejected', () => {
   assert.equal(Core.MAX_ROOMS, 12);
   const scenario = Core.defaultScenario();
   while (scenario.rooms.length < 20) scenario.rooms.push({ ...scenario.rooms[0], name: `Extra ${scenario.rooms.length + 1}` });
   const plan = Core.planCampus(scenario);
   assert.equal(plan.scenario.rooms.length, 12);
-  assert.equal(plan.summary.rows.length, 12);
+  assert.equal(plan.inputValid, false);
+  assert.equal(plan.summary, null);
+  const link = Core.decodeScenarioHash(new URLSearchParams({ scenario: JSON.stringify(scenario) }).toString());
+  assert.equal(link.tooManyRooms, true);
+  assert.equal(link.scenario, null);
 });
 
 test('MERV filtration factors stay at documented planning values with accurate ASHRAE 52.2 disclosure', () => {
@@ -496,9 +500,9 @@ test('MERV filtration factors stay at documented planning values with accurate A
   assert.equal(Core.FILTRATION.merv8.upgradeFactor, 0.85);
   assert.equal(Core.FILTRATION.merv13.factor, 0.85);
   assert.equal(Core.FILTRATION.none.factor, 0);
-  // The source comment must disclose that ASHRAE 52.2 sets no E1/E2 minimum for MERV 8
+  // The source comment must disclose that ASHRAE 52.2 sets no E1 minimum for MERV 8
   // and state the accurate ASHRAE 52.2-2017 MERV 13 minimums: E1 (0.3-1 um) at least
-  // 50 percent (below 75 percent, or it would rate MERV 14), E2 at least 85 percent
+  // 50 percent, E2 at least 85 percent
   // and E3 at least 90 percent. The erroneous "50 to 65 percent" claim must not return.
   const src = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'js', 'core.js'), 'utf8');
   const commentStart = src.indexOf('Single-pass PM2.5');
@@ -681,7 +685,7 @@ test('shared room fields use only named presets and never coerce nested objects 
 
 test('budget and occupancy boundaries keep spending and exposure finite', () => {
   for (const [budget, expected] of [[NaN, 1500], [Infinity, 1500], [-1, 0], [0, 0], [1e12, Core.MAX_BUDGET]]) {
-    const rooms = Array.from({ length: 13 }, (_, i) => ({ students: [-1, NaN, Infinity, 501][i % 4] }));
+    const rooms = Array.from({ length: Core.MAX_ROOMS }, (_, i) => ({ students: [-1, NaN, Infinity, 501][i % 4] }));
     const { scenario, summary } = Core.planCampus({ budget, rooms });
     assert.equal(scenario.budget, expected);
     assert.equal(scenario.rooms.length, Core.MAX_ROOMS);
@@ -691,4 +695,42 @@ test('budget and occupancy boundaries keep spending and exposure finite', () => 
     assert.equal(summary.remaining + summary.spent, expected);
     if (!expected) assert.equal(summary.fundedRooms, 0);
   }
+});
+
+test('fine smoke changes the $1,500 list but preserves the $2,500 list', () => {
+  for (const [budget, main, smoke] of [
+    [1500, [1498, '1m 2h 3h 5m', '77.1', '32.4', '54.8'], [1320, '2h 3h 5h', '78.9', '23.8', '55.2']],
+    [2500, [2472, '0m 1h 2h 3h 5h 6h', '77.2', '31.6', '40.7'], [2472, '0m 1h 2h 3h 5h 6h', '77.2', '33.0', '41.8']],
+  ]) {
+    const scenario = { ...Core.defaultScenario(), budget };
+    if (budget === 1500) {
+      const original = Core.planCampus(scenario).summary;
+      const smokeOptions = Core.planForSmoke(scenario).roomEvals;
+      const fixed = original.rows.map((row, i) =>
+        smokeOptions[i].options.find((o) => o.key === row.selected.key).exposure.finalExposure);
+      const funded = fixed.reduce((sum, value, i) => sum + (original.rows[i].cost ? value : 0), 0);
+      assert.equal((funded / original.fundedImpact.studentHours).toFixed(1), '38.5');
+      assert.equal((fixed.reduce((a, b) => a + b) / original.totalStudentHours).toFixed(1), '57.8');
+    }
+    for (const [solve, expected] of [[Core.planCampus, main], [Core.planForSmoke, smoke], [Core.planCampus, main]]) {
+      const s = solve(scenario).summary;
+      const list = s.rows.flatMap(({ action }, i) => [
+        ...(action.merv13 ? [i + 'm'] : []),
+        ...Array(action.hepaUnits).fill(i + 'h'),
+        ...Array(action.boxUnits).fill(i + 'b'),
+      ]).join(' ');
+      assert.equal((s.baselineExposure / s.totalStudentHours).toFixed(1), '76.7');
+      assert.deepEqual([s.spent, list, s.fundedImpact.weightedBaselinePm25.toFixed(1),
+        s.fundedImpact.weightedFinalPm25.toFixed(1), (s.finalExposure / s.totalStudentHours).toFixed(1)], expected);
+    }
+  }
+});
+
+test('fine smoke also changes existing MERV 13 filtration without mutating the inventory', () => {
+  const scenario = Core.defaultScenario();
+  scenario.rooms[0].filtration = 'merv13';
+  const before = structuredClone(scenario);
+  const s = Core.planForSmoke(scenario).summary;
+  assert.equal(s.rows[0].baseline.hvacAch, Core.ROOM_TYPES.classroom.systemAch * 0.50);
+  assert.deepEqual(scenario, before);
 });

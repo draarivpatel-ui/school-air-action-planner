@@ -64,7 +64,7 @@
 
   /* Compute the full budget sensitivity curve for a scenario. Returns an array
      of points sorted by ascending budget, plus the index of the knee point (the
-     step with the steepest marginal threshold-benefit gain per $1,000). */
+     step with the steepest gain in exposure reduction per $1,000). */
   function computeBudgetCurve(rawScenario) {
     const scenario = Core.sanitizeScenario(rawScenario);
     if (!Core.sanitizePm25(scenario.outdoorPm25).valid) {
@@ -77,18 +77,11 @@
     const budgets = buildSweepBudgets(scenario.budget, costToTarget);
     const points = budgets.map((b) => solveAtBudget(scenario, b));
 
-    /* Knee: the step from the previous point with the largest marginal gain in
-       threshold benefit per $1,000 of additional budget. The first point (budget
-       0) has no predecessor and is never the knee. */
+    // Mark the steepest rise in the plotted quantity. A flat curve has no knee.
     let kneeIndex = -1;
-    let bestMarginal = -1;
+    let bestMarginal = 0;
     for (let i = 1; i < points.length; i += 1) {
-      const prev = points[i - 1];
-      const curr = points[i];
-      const deltaBudget = curr.budget - prev.budget;
-      if (deltaBudget <= 0) continue;
-      const deltaBenefit = curr.thresholdBenefit - prev.thresholdBenefit;
-      const marginalPer1000 = (deltaBenefit / deltaBudget) * 1000;
+      const marginalPer1000 = marginalRoiPer1000(points, i);
       if (marginalPer1000 > bestMarginal) {
         bestMarginal = marginalPer1000;
         kneeIndex = i;
@@ -97,7 +90,7 @@
     return { points, kneeIndex, budgets };
   }
 
-  /* Marginal ROI per $1,000 for the step ending at points[index], relative to
+  /* Exposure reduction in percentage points per $1,000 for the step ending at points[index], relative to
      the previous point. Returns 0 for the first point or a zero-width step. */
   function marginalRoiPer1000(points, index) {
     if (index <= 0 || index >= points.length) return 0;
@@ -105,7 +98,7 @@
     const curr = points[index];
     const deltaBudget = curr.budget - prev.budget;
     if (deltaBudget <= 0) return 0;
-    return ((curr.thresholdBenefit - prev.thresholdBenefit) / deltaBudget) * 1000;
+    return ((curr.exposureReductionPct - prev.exposureReductionPct) / deltaBudget) * 1000;
   }
 
   return {

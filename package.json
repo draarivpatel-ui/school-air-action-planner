@@ -2,7 +2,7 @@
   "name": "school-air-action-planner",
   "version": "1.0.0",
   "private": true,
-  "description": "Allocate a school clean-air grant across rooms with transparent HVAC, MERV and portable HEPA planning math. Static, offline, no login.",
+  "description": "Which rooms should your PTA fund first for cleaner air? Set a budget, compare rooms and print a plan for wildfire smoke. No login required.",
   "scripts": {
     "start": "python3 -m http.server 8000",
     "test": "node scripts/run-tests.js",

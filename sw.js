@@ -1,7 +1,7 @@
 'use strict';
 
 const CACHE_PREFIX = 'school-air-action-planner-';
-const CACHE_NAME = 'school-air-action-planner-v2026-12-30-v14';
+const CACHE_NAME = 'school-air-action-planner-v2027-01-01-v15';
 const ASSETS = [
   './',
   'index.html',

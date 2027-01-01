@@ -5,7 +5,7 @@
 (function attachCore(root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.SchoolAirCore = factory();
-}(typeof globalThis !== 'undefined' ? globalThis : self, function buildCore() {
+}(typeof globalThis !== 'undefined' ? globalThis : self, function buildCore(merv13Factor = 0.85) {
   const PM25_TARGET = 9.0;
   const PENETRATION_FACTOR = 0.8;
   const DEPOSITION_ACH = 0.2;
@@ -41,23 +41,15 @@
     occupiedHours: Object.freeze({ min: 0, max: 12 }),
   });
 
-  /* Single-pass PM2.5 / wildfire-smoke filtration planning factors. Every factor is a
-     fraction in (0, 1]. These are illustrative screening assumptions, not ASHRAE 52.2
-     ratings: ASHRAE 52.2 specifies no E1 (0.3-1 um) or E2 (1-3 um) minimum for MERV 8
-     (its only requirement is E3, 3-10 um, at 70 percent or higher), so the 0.20 MERV 8
-     factor is a coarse-filter planning assumption rather than a standards-derived
-     value. ASHRAE 52.2-2017 requires MERV 13 to capture at least 50 percent of E1
-     (0.3-1 um, the wildfire-smoke fine fraction) particles on average (below 75
-     percent, or it would rate MERV 14), at least 85 percent of E2 (1-3 um)
-     and at least 90 percent of E3 (3-10 um). The 0.85 MERV 13 factor matches
-     that filter's E2 floor, so 0.85 is an upper-bound planning value for the
-     1-3 um range rather than a fine-particle guarantee. The upgrade factor
-     replaces the existing MERV 8 factor when a room is upgraded, so it is also
-     0.85 and never exceeds 1. */
+  /* Single-pass PM2.5 factors are illustrative. MERV 8 has no E1 minimum,
+     so 0.20 is a planning assumption for fine particles. ASHRAE 52.2-2017
+     specifies MERV 13 capture of at least 50 percent for E1 (0.3-1 um),
+     at least 85 percent for E2 (1-3 um) and at least 90 percent for E3
+     (3-10 um). The main solve uses 0.85 and the smoke check uses 0.50. */
   const FILTRATION = Object.freeze({
     none: Object.freeze({ factor: 0 }),
-    merv8: Object.freeze({ factor: 0.20, upgradeFactor: 0.85 }),
-    merv13: Object.freeze({ factor: 0.85 }),
+    merv8: Object.freeze({ factor: 0.20, upgradeFactor: merv13Factor }),
+    merv13: Object.freeze({ factor: merv13Factor }),
   });
 
   const PORTABLE_TYPES = Object.freeze({
@@ -648,13 +640,21 @@
     const scenario = sanitizeScenario(rawInput, roomNameFallback);
     const pm = sanitizePm25(scenario.outdoorPm25);
     const outdoor = pm25ToAqi(scenario.outdoorPm25);
-    if (!pm.valid) {
+    if (!pm.valid || (Array.isArray(rawInput?.rooms) && rawInput.rooms.length > MAX_ROOMS)) {
       return { inputValid: false, scenario, outdoor, roomEvals: [], summary: null, optimized: null };
     }
     const roomEvals = scenario.rooms.map((room) => enumerateRoomOptions(room, scenario));
     const optimized = exactOptimize(roomEvals, scenario.budget, scenario.costCase);
     const summary = summarize(scenario, roomEvals, optimized);
     return { inputValid: true, scenario, outdoor, roomEvals, summary, optimized };
+  }
+
+  // Keep the fine-particle comparison isolated from the main plan. Existing
+  // filters and new upgrades use the same factor throughout each solve.
+  let smokeCore;
+  function planForSmoke(scenario) {
+    smokeCore ||= buildCore(0.50);
+    return smokeCore.planCampus(scenario);
   }
 
   function csvEscapeCell(value) {
@@ -665,7 +665,7 @@
     // prefixes, including after whitespace, as well as initial tabs and line breaks.
     const isStrictFiniteNumber = /^-?\d+(\.\d+)?$/.test(text);
     if (!isStrictFiniteNumber && (/^[\t\r\n]/.test(text) || /^\s*[=+\-@\uff1d\uff0b\uff0d\uff20]/.test(text))) text = `'${text}`;
-    if (/[",\r\n]/.test(text) || /^\s|\s$/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
+    if (/[",;\r\n]/.test(text) || /^\s|\s$/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
     return text;
   }
 
@@ -753,6 +753,9 @@
     try {
       if (encoded.length > 10000) throw new Error('too long');
       const parsed = JSON.parse(encoded);
+      if (Array.isArray(parsed?.rooms) && parsed.rooms.length > MAX_ROOMS) {
+        return { lang, scenario: null, hasState: true, budgetWarning: false, tooManyRooms: true };
+      }
       // An unrelated JSON value must never replace a working plan with demo data.
       const record = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
       if (!record(parsed) || !Object.keys(defaultScenario()).some((key) => Object.hasOwn(parsed, key))
@@ -815,6 +818,7 @@
     targetPm25Digits,
     targetDisplayPm25,
     planCampus,
+    planForSmoke,
     roiPer1000,
     csvEscapeCell,
     buildPlanCsv,

@@ -588,10 +588,10 @@
     const plotW = width - padL - padR;
     const plotH = height - padT - padB;
     const maxBudget = Math.max(1, points[points.length - 1].budget);
-    const maxCoverage = 100;
+    const maxReduction = 100;
 
     const xFor = (b) => padL + (b / maxBudget) * plotW;
-    const yFor = (pct) => padT + plotH - (Math.min(maxCoverage, Math.max(0, pct)) / maxCoverage) * plotH;
+    const yFor = (pct) => padT + plotH - (Math.min(maxReduction, Math.max(0, pct)) / maxReduction) * plotH;
 
     const svg = svgEl('svg', {
       viewBox: `0 0 ${width} ${height}`,
@@ -638,11 +638,11 @@
     yTitle.textContent = t('curve.yAxis');
     svg.appendChild(yTitle);
 
-    /* Coverage line path */
+    /* School-wide exposure reduction */
     let pathD = '';
     points.forEach((pt, i) => {
       const x = xFor(pt.budget);
-      const y = yFor(pt.finalCoveragePct);
+      const y = yFor(pt.exposureReductionPct);
       pathD += `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)} `;
     });
     svg.appendChild(svgEl('path', { d: pathD.trim(), class: 'curve-line', fill: 'none' }));
@@ -650,7 +650,7 @@
     /* Data point circles, focusable for keyboard inspection */
     points.forEach((pt, i) => {
       const x = xFor(pt.budget);
-      const y = yFor(pt.finalCoveragePct);
+      const y = yFor(pt.exposureReductionPct);
       const circle = svgEl('circle', {
         cx: x,
         cy: y,
@@ -668,7 +668,7 @@
     if (data.kneeIndex > 0 && data.kneeIndex < points.length) {
       const kp = points[data.kneeIndex];
       const kx = xFor(kp.budget);
-      const ky = yFor(kp.finalCoveragePct);
+      const ky = yFor(kp.exposureReductionPct);
       svg.appendChild(svgEl('circle', { cx: kx, cy: ky, r: narrow ? 9 : 11, class: 'curve-knee-ring' }));
       const kLabel = svgEl('text', { x: kx, y: ky - (narrow ? 14 : 17), class: 'curve-knee-label', 'text-anchor': 'middle' });
       kLabel.textContent = t('curve.kneeLabel');
@@ -690,10 +690,10 @@
     const base = {
       budget: money(pt.budget),
       rooms: integer(pt.fundedRooms),
-      coverage: number1(pt.finalCoveragePct),
+      reduction: number1(pt.exposureReductionPct),
     };
     if (index === 0) return t('curve.readoutFirst', base);
-    return t('curve.readout', { ...base, roi: integer(Math.round(roi)) });
+    return t('curve.readout', { ...base, roi: number1(roi) });
   }
 
   function renderCurveMilestones(data) {
@@ -1565,25 +1565,76 @@
 
   function renderVerdict(plan) {
     const line = $('verdict-line');
+    $('purchases').textContent = '';
+    $('smoke-check').hidden = true;
+    $('kit-comparison').hidden = true;
+    $('s-school').textContent = '';
     if (!plan.inputValid || !plan.outdoor.inputValid) {
       line.textContent = t('verdict.invalid');
       return;
     }
     const s = plan.summary;
-    const category = t(`category.${plan.outdoor.key}`);
-    const aqi = plan.outdoor.beyondIndex ? '500+' : String(plan.outdoor.aqi);
-    if (s.fundedRooms === 0 || !s.fundedImpact) {
-      line.textContent = t('verdict.noFunding', { category, aqi });
+    if (!s.totalStudentHours) {
+      line.textContent = t('verdict.empty');
       return;
     }
-    line.textContent = t('verdict.line', {
-      category,
-      aqi,
+    line.textContent = t(s.fundedImpact ? 'verdict.line' : 'verdict.noFunding', {
+      category: t(`category.${plan.outdoor.key}`),
+      aqi: plan.outdoor.beyondIndex ? '500+' : String(plan.outdoor.aqi),
       rooms: integer(s.fundedRooms),
+      total: integer(s.rows.length),
       spent: money(s.spent),
-      before: number1(s.fundedImpact.weightedBaselinePm25),
-      after: number1(s.fundedImpact.weightedFinalPm25),
+      before: s.fundedImpact && number1(s.fundedImpact.weightedBaselinePm25),
+      after: s.fundedImpact && number1(s.fundedImpact.weightedFinalPm25),
+      allBefore: number1(s.baselineExposure / s.totalStudentHours),
+      allAfter: number1(s.finalExposure / s.totalStudentHours),
     });
+
+    const purchaseLabel = (action) => action.merv13 && !action.hepaUnits && !action.boxUnits
+      ? 'MERV 13' : formatAction(action);
+    const purchases = new Map();
+    for (const row of s.ranked) {
+      const action = purchaseLabel(row.action);
+      if (!purchases.has(action)) purchases.set(action, []);
+      purchases.get(action).push(row.room.name);
+    }
+    const list = new Intl.ListFormat(lang);
+    $('purchases').textContent = Array.from(purchases, ([action, rooms]) =>
+      t(rooms.length > 1 ? 'verdict.each' : 'verdict.purchase', { action, rooms: list.format(rooms) })).join(' ');
+
+    const smoke = Core.planForSmoke(plan.scenario).summary;
+    const changes = [];
+    smoke.rows.forEach((row, index) => {
+      const original = s.rows[index];
+      if (row.selected.key === original.selected.key) return;
+      const key = !row.cost ? 'verdict.lost' : !original.cost ? 'verdict.added' : 'verdict.change';
+      changes.push(t(key, {
+        room: row.room.name,
+        from: purchaseLabel(original.action),
+        to: purchaseLabel(row.action),
+      }));
+    });
+    $('smoke-result').textContent = t(changes.length ? 'verdict.changed' : 'verdict.stable');
+    $('smoke-detail').textContent = [t('verdict.check', {
+      spent: money(smoke.spent),
+      after: number1(smoke.finalExposure / smoke.totalStudentHours),
+    }), ...changes].join(' ');
+    $('smoke-check').hidden = false;
+    $('s-school').textContent = t('verdict.school', {
+      before: number1(s.baselineExposure / s.totalStudentHours),
+      after: number1(s.finalExposure / s.totalStudentHours),
+    }) + ' ' + t(changes.length ? 'verdict.printChange' : 'verdict.printStable');
+
+    if (!plan.scenario.allowBoxKits) {
+      const kits = Core.planCampus({ ...plan.scenario, allowBoxKits: true }).summary;
+      if (kits.interventionTotals.boxUnits) {
+        $('kit-comparison').textContent = t('scenario.kitComparison', {
+          rooms: integer(kits.fundedRooms), total: integer(s.rows.length),
+          before: number1(s.exposureReductionPct), after: number1(kits.exposureReductionPct),
+        });
+        $('kit-comparison').hidden = false;
+      }
+    }
   }
 
   function money2(value) {
@@ -1719,8 +1770,8 @@
       section.hidden = true;
       return;
     }
-    const data = BudgetCurve.computeBudgetCurve(plan.scenario);
-    if (!data.points.length) {
+    const data = curveData;
+    if (!data || !data.points.length) {
       section.hidden = true;
       return;
     }
@@ -1737,7 +1788,7 @@
       p.textContent = t('curve.printRow', {
         budget: money(pt.budget),
         rooms: integer(pt.fundedRooms),
-        coverage: number1(pt.finalCoveragePct),
+        reduction: number1(pt.exposureReductionPct),
       });
       host.appendChild(p);
     }
@@ -1843,9 +1894,22 @@
     persist();
   }
 
+  function canReplaceRooms(next) {
+    const rooms = JSON.stringify(Core.sanitizeScenario(scenario).rooms);
+    return rooms === JSON.stringify(Core.sanitizeScenario(presetScenario('wildfire')).rooms)
+      || rooms === JSON.stringify(Core.sanitizeScenario(next).rooms)
+      || window.confirm(t('preset.replace'));
+  }
+
   function applyPreset(id) {
+    const next = presetScenario(id);
+    if (!canReplaceRooms(next)) {
+      syncPresetControls();
+      return;
+    }
+    $('link-error').hidden = true;
     shareLinkBudgetWarning = false;
-    scenario = presetScenario(id);
+    scenario = next;
     roomRowsKey = '';
     renderNow({ syncControls: true });
   }
@@ -1872,14 +1936,6 @@
       const target = $('results');
       target.focus({ preventScroll: true });
       target.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    });
-    $('demo-btn').addEventListener('click', () => {
-      applyPreset('wildfire');
-      $('results').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-    });
-    $('optimize-btn').addEventListener('click', () => {
-      renderNow({ syncControls: false });
-      $('results').scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     });
     $('print-btn').addEventListener('click', () => {
       flushScheduledRender();
@@ -2076,6 +2132,11 @@
       // A share link pasted into a tab that already shows the app changes only the
       // fragment, so it is read back here instead of waiting for a reload.
       const decoded = Core.decodeScenarioHash(location.hash, shareRoomNameFallback);
+      $('link-error').hidden = !decoded.tooManyRooms;
+      if (decoded.tooManyRooms || (decoded.scenario && !canReplaceRooms(decoded.scenario))) {
+        renderNow({ syncControls: false });
+        return;
+      }
       if (!decoded.scenario && !decoded.lang) return;
       if (decoded.lang) lang = decoded.lang;
       shareLinkBudgetWarning = decoded.budgetWarning || false;
@@ -2099,12 +2160,8 @@
 
   function loadInitialState() {
     const decoded = Core.decodeScenarioHash(location.hash, shareRoomNameFallback);
+    $('link-error').hidden = !decoded.tooManyRooms;
     if (decoded.lang) lang = decoded.lang;
-    if (decoded.budgetWarning) shareLinkBudgetWarning = decoded.budgetWarning;
-    if (decoded.scenario) {
-      scenario = decoded.scenario;
-      return;
-    }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) {
@@ -2114,6 +2171,11 @@
       }
     } catch {
       scenario = Core.defaultScenario();
+    }
+    if (decoded.scenario) localizeDefaultRoomNames();
+    if (decoded.scenario && canReplaceRooms(decoded.scenario)) {
+      scenario = decoded.scenario;
+      shareLinkBudgetWarning = decoded.budgetWarning || false;
     }
   }
 

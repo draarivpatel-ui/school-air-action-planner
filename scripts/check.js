@@ -43,7 +43,7 @@ function walk(dir, out = []) {
 }
 
 check('required project files exist', () => {
-  for (const rel of ['index.html', 'styles.css', 'sw.js', '.nojekyll', 'README.md', 'package.json', 'js/core.js', 'js/budget-curve.js', 'js/stress-test.js', 'js/smoke-day.js', 'js/memo-builder.js', 'js/tco-panel.js', 'js/equity-sensitivity.js', 'js/funding-explorer.js', 'js/i18n.js', 'js/app.js', 'scripts/check.js', 'scripts/run-tests.js']) {
+  for (const rel of ['index.html', 'styles.css', 'sw.js', '.nojekyll', 'README.md', 'docs/judge-brief.md', 'docs/starbridge-pitch.md', 'package.json', 'js/core.js', 'js/budget-curve.js', 'js/stress-test.js', 'js/smoke-day.js', 'js/memo-builder.js', 'js/tco-panel.js', 'js/equity-sensitivity.js', 'js/funding-explorer.js', 'js/i18n.js', 'js/app.js', 'scripts/check.js', 'scripts/run-tests.js']) {
     if (!existsSync(join(ROOT, rel))) throw new Error(`missing ${rel}`);
   }
   return true;
@@ -113,6 +113,10 @@ check('runtime assets contain no external URL beyond the SVG namespace and the f
     }
   }
   return true;
+});
+
+check('README and judge brief match the passing Node test count', () => {
+  execFileSync(process.execPath, [join(ROOT, 'scripts/run-tests.js')], { stdio: 'pipe' });
 });
 
 check('package has no dependency or install step', () => {

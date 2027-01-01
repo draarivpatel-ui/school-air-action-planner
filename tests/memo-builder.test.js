@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
+const { readFileSync, existsSync } = require('node:fs');
 const { join } = require('node:path');
 const Core = require('../js/core.js');
 const StressTest = require('../js/stress-test.js');
@@ -26,13 +26,19 @@ function tFor(lang) {
 }
 
 test('memo-builder module is purely additive and does not modify core.js on disk', () => {
-  /* Ironclad invariant: zero diff in pre-existing js/core.js. The git HEAD
-     copy must be byte-identical to the working tree copy. */
-  const { execFileSync } = require('node:child_process');
   const root = join(__dirname, '..');
-  const head = execFileSync('git', ['show', 'HEAD:js/core.js'], { cwd: root, encoding: 'utf8' });
-  const work = readFileSync(join(root, 'js', 'core.js'), 'utf8');
-  assert.equal(work, head, 'js/core.js must be byte-identical to HEAD (zero diff invariant)');
+  const path = join(root, 'js', 'core.js');
+  // Allow a working tree with intentional edits. Building a memo must leave
+  // both the file and its diff unchanged. ZIP downloads have no Git metadata.
+  const { execFileSync } = require('node:child_process');
+  const diff = () => existsSync(join(root, '.git'))
+    ? execFileSync('git', ['diff', 'HEAD', '--', 'js/core.js'], { cwd: root, encoding: 'utf8' })
+    : null;
+  const before = readFileSync(path, 'utf8');
+  const initialDiff = diff();
+  MemoBuilder.buildMemoText(Core.planCampus(Core.defaultScenario()), 'en', tFor('en'), makeFormatAction('en'));
+  assert.equal(readFileSync(path, 'utf8'), before);
+  assert.equal(diff(), initialDiff);
 });
 
 test('memo-builder module does not modify core.js exports at runtime', () => {

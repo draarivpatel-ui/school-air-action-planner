@@ -36,30 +36,29 @@ function money(value) {
   return `$${Number(value).toLocaleString('en-US')}`;
 }
 
-/* The three top-funded rooms of the default wildfire smoke demonstration. */
+/* The funded rooms of the default wildfire smoke demonstration. */
 function planArt() {
   const plan = Core.planCampus(Core.defaultScenario());
   const summary = plan.summary;
-  const rows = summary.ranked.slice(0, 3);
+  const rows = summary.ranked;
   const maxCost = Math.max(1, ...rows.map((row) => row.cost));
   const track = 274;
   let bars = '';
   rows.forEach((row, index) => {
-    const y = 316 + index * 42;
+    const y = 312 + index * 41;
     bars += `<text x="822" y="${y + 13}" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="19" fill="#1b242d">${escapeXml(row.room.name)}</text>`;
     bars += `<text x="1096" y="${y + 13}" text-anchor="end" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="19" font-weight="600" fill="#1b242d">${money(row.cost)}</text>`;
     bars += `<rect x="822" y="${y + 22}" width="${track}" height="12" rx="4" fill="#e3ebe9"/>`;
     bars += `<rect x="822" y="${y + 22}" width="${Math.max(12, Math.round((row.cost / maxCost) * track))}" height="12" rx="4" fill="${row.action.merv13 ? '#346c78' : '#986b26'}"/>`;
   });
-  const hepaUnits = summary.interventionTotals.hepaUnits;
-  const unitsLine = `${summary.fundedRooms} rooms, ${hepaUnits} HEPA units`;
+  const unitsLine = `${summary.fundedRooms} of ${summary.rows.length} rooms funded`;
   return `
   <rect x="790" y="120" width="338" height="384" rx="18" fill="#fbf9f4" stroke="#d6ccb8" stroke-width="2"/>
   <text x="822" y="172" font-family="ui-monospace, Menlo, Consolas, monospace" font-size="20" font-weight="600" letter-spacing="1.5" fill="#4a5562">WILDFIRE DEMO</text>
   <text x="818" y="264" font-family="Iowan Old Style, Palatino Linotype, Palatino, Georgia, serif" font-size="84" font-weight="600" fill="#1b242d">${money(summary.spent)}</text>
   <text x="822" y="294" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="19" fill="#4a5562">of ${money(plan.scenario.budget)} budget</text>
   ${bars}
-  <text x="822" y="470" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="17" fill="#4a5562">${escapeXml(unitsLine)}</text>`;
+  <text x="822" y="488" font-family="system-ui, -apple-system, Segoe UI, Roboto, sans-serif" font-size="17" fill="#4a5562">${escapeXml(unitsLine)}</text>`;
 }
 
 const CARD = `<!DOCTYPE html>
@@ -76,9 +75,8 @@ const CARD = `<!DOCTYPE html>
   .brand svg { display: block; width: 60px; height: 60px; }
   .brand span { font-size: 30px; font-weight: 650; letter-spacing: -0.01em; }
   .url { position: absolute; top: 68px; right: 72px; font: 500 22px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color: #4a5562; }
-  h1 { margin: 44px 0 0; max-width: 680px; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; font-size: 72px; line-height: 1.08; font-weight: 600; letter-spacing: -0.02em; }
+  h1 { margin: 44px 0 0; max-width: 680px; text-wrap: balance; font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; font-size: 72px; line-height: 1.08; font-weight: 600; letter-spacing: -0.02em; }
   h1 em { font-style: normal; color: #1d4b5a; }
-  .lede { margin: 24px 0 0; max-width: 680px; font-size: 31px; line-height: 1.42; color: #4a5562; }
   .chips { display: flex; flex-wrap: wrap; gap: 12px; margin-top: auto; max-width: 760px; }
   .chip { padding: 10px 19px; border: 1.5px solid #d6ccb8; border-radius: 999px; background: #fbf9f4; font-size: 21px; font-weight: 600; }
 </style>
@@ -91,11 +89,10 @@ const CARD = `<!DOCTYPE html>
     <span>School Air Action Planner</span>
   </div>
   <span class="url">aariv.xyz/school-air-action-planner</span>
-  <h1>From PM2.5 to a <em>ranked funding plan</em></h1>
-  <p class="lede">Allocate a school clean-air grant across rooms with transparent HVAC, MERV and HEPA planning math. Offline, no login.</p>
+  <h1>Which rooms should your PTA <em>fund first for cleaner air?</em></h1>
   <div class="chips">
-    <span class="chip">EPA 2024 AQI</span>
-    <span class="chip">Exact budget optimizer</span>
+    <span class="chip">English and Spanish</span>
+    <span class="chip">No login</span>
     <span class="chip">One-page print proposal</span>
   </div>
 </main>

@@ -140,6 +140,8 @@ test('clear outdoor air yields a flat zero-benefit curve across all budgets', ()
 test('knee index points at the steepest marginal gain per $1,000', () => {
   const scenario = Core.defaultScenario();
   const curve = BudgetCurve.computeBudgetCurve(scenario);
+  const flat = BudgetCurve.computeBudgetCurve({ ...Core.defaultScenario(), outdoorPm25: 0 });
+  assert.equal(flat.kneeIndex, -1);
   assert.ok(curve.kneeIndex > 0, 'knee is never the zero-budget first point');
   assert.ok(curve.kneeIndex < curve.points.length, 'knee is within bounds');
   /* Verify no other step has a strictly larger marginal gain. */
@@ -161,12 +163,12 @@ test('marginalRoiPer1000 returns zero for the first point and out-of-range indic
 
 test('marginalRoiPer1000 computes the correct per-$1,000 gain for a known step', () => {
   const points = [
-    { budget: 0, thresholdBenefit: 0 },
-    { budget: 1000, thresholdBenefit: 5000 },
-    { budget: 2000, thresholdBenefit: 8000 },
+    { budget: 0, exposureReductionPct: 0 },
+    { budget: 1000, exposureReductionPct: 50 },
+    { budget: 2000, exposureReductionPct: 80 },
   ];
-  assert.equal(BudgetCurve.marginalRoiPer1000(points, 1), 5000);
-  assert.equal(BudgetCurve.marginalRoiPer1000(points, 2), 3000);
+  assert.equal(BudgetCurve.marginalRoiPer1000(points, 1), 50);
+  assert.equal(BudgetCurve.marginalRoiPer1000(points, 2), 30);
 });
 
 test('curve responds to cost case changes', () => {
@@ -203,9 +205,9 @@ test('all curve i18n keys exist in both English and Spanish with matching placeh
 
 test('curve readout strings produce valid output in both languages', () => {
   for (const lang of ['en', 'es']) {
-    const first = I18n.t(lang, 'curve.readoutFirst', { budget: '$0', rooms: '0', coverage: '0.0' });
+    const first = I18n.t(lang, 'curve.readoutFirst', { budget: '$0', rooms: '0', reduction: '0.0' });
     assert.ok(first.length > 0 && !first.includes('{'), `${lang} readoutFirst resolves`);
-    const step = I18n.t(lang, 'curve.readout', { budget: '$1,500', rooms: '4', coverage: '35.2', roi: '1,234' });
+    const step = I18n.t(lang, 'curve.readout', { budget: '$1,500', rooms: '4', reduction: '35.2', roi: '1,234' });
     assert.ok(step.length > 0 && !step.includes('{'), `${lang} readout resolves`);
     assert.ok(step.includes('1,500') || step.includes('1500'), `${lang} readout names the budget`);
   }

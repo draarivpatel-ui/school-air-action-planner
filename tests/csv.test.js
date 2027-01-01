@@ -182,3 +182,10 @@ test('both spreadsheet exports protect full-width formula prefixes without chang
   assert.equal(Core.csvEscapeCell('\ntext'), '"\'\ntext"');
   assert.equal(Core.csvEscapeCell('-12.5'), '-12.5');
 });
+
+test('semicolon-delimited spreadsheets keep embedded formula text inside the room cell', () => {
+  assert.equal(Core.csvEscapeCell('x;=1+1'), '"x;=1+1"');
+  const scenario = Core.defaultScenario();
+  scenario.rooms[0].name = 'x;=1+1';
+  assert.match(Core.buildPlanCsv(Core.planCampus(scenario)), /,"x;=1\+1",/);
+});

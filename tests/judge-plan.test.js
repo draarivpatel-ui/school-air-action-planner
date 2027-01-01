@@ -65,7 +65,8 @@ test('judge brief discloses AI assistance and honest limitations', () => {
 });
 
 test('judge brief states the test count and accessibility conformance', () => {
-  assert.ok(JUDGE_BRIEF.includes('402'), 'names the Node test count');
+  const count = README.match(/Node tests: (\d+) of \1 pass/);
+  assert.ok(count && JUDGE_BRIEF.includes(count[0]), 'test count agrees with README');
   assert.ok(/WCAG 2\.1 AA/i.test(JUDGE_BRIEF), 'names WCAG conformance');
 });
 
@@ -163,12 +164,11 @@ test('README unspent example matches the live engine remainder', () => {
   const fmt = (n) => `$${n.toLocaleString('en-US')}`;
   // The README feature list gives a concrete unspent example; it must match the engine.
   assert.ok(
-    README.includes(`for example \`${fmt(remaining)}\` of the \`${fmt(budget)}\` demonstration budget`),
+    README.includes(`leaves \`${fmt(remaining)}\` of the \`${fmt(budget)}\` demonstration budget unspent`),
     `README must state \`${fmt(remaining)}\` of the \`${fmt(budget)}\` as the unspent example, matching the engine`
   );
-  // The stale $180 figure must not appear anywhere as an unspent amount.
-  assert.ok(!README.includes('`$180`'), 'README must not contain the stale $180 unspent figure');
-  assert.ok(!README.includes('$1,320'), 'README must not contain the stale $1,320 spent figure');
+  const smoke = Core.planForSmoke(plan.scenario).summary;
+  assert.ok(README.includes(`| 50% | \`${fmt(smoke.spent)}\` |`), 'fine smoke alternative has its own cost');
 });
 
 test('budget optimizer invariant: spent never exceeds budget', () => {
@@ -187,4 +187,15 @@ test('EPA 2024 breakpoints 9.0 and 35.4 are unchanged', () => {
   assert.equal(Core.pm25ToAqi(9.1).key, 'moderate');
   assert.equal(Core.pm25ToAqi(35.4).key, 'moderate');
   assert.equal(Core.pm25ToAqi(35.5).key, 'usg');
+});
+
+test('Starbridge pitch opens on the PTA decision and discloses AI within 500 ASCII words', () => {
+  const pitch = read('docs/starbridge-pitch.md');
+  assert.ok(pitch.startsWith('Which rooms should your PTA fund first for cleaner air?'));
+  assert.doesNotMatch(pitch, /[^\x00-\x7f]/);
+  assert.ok(pitch.trim().split(/\s+/).length <= 500);
+  for (const doc of [pitch, README, JUDGE_BRIEF]) {
+    assert.ok(doc.includes('AI coding tools wrote most of the code and tests.'));
+    assert.doesNotMatch(doc, /under ten minutes|cold-and-flu|least advocacy|guesswork|Film #5/i);
+  }
 });

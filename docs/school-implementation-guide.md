@@ -25,7 +25,7 @@ Go to the live demo URL or open `index.html` directly in any modern browser. No 
 
 ### Step 3: Read the verdict
 
-The Classroom Air Verdict strip at the top of the page states in plain language: the outdoor air quality category, how many rooms are funded, the total planned cost, and the modeled PM2.5 reduction in funded rooms.
+Compare the funded-room average with the average across all entered rooms. Both weight PM2.5 by student-hours. Check whether the purchase list changes when MERV 13 capture falls from 85% to 50%. The printout and CSV use the main 85% plan.
 
 ### Step 4: Review the ranked purchase plan
 

@@ -175,13 +175,18 @@ test('results announce through one debounced polite live region without noisy vi
   assert.ok(runtime['js/app.js'].includes('announceStatus(statusText)'));
 });
 
-test('the live Classroom Air Verdict strip sits immediately below the header above all inputs', () => {
+test('the PTA question leads directly to the budget and answer before export actions', () => {
   const headerEnd = html.indexOf('</header>');
   const verdictPos = html.indexOf('class="verdict-strip"');
   const actionbarPos = html.indexOf('class="actionbar"');
   const layoutPos = html.indexOf('class="layout"');
   assert.ok(headerEnd > 0 && verdictPos > headerEnd, 'verdict strip follows the header');
-  assert.ok(verdictPos < actionbarPos, 'verdict strip precedes the action bar');
+  const question = html.indexOf('Which rooms should your PTA fund first for cleaner air?', verdictPos);
+  const budget = html.indexOf('id="budget-input"');
+  const answer = html.indexOf('id="verdict-line"');
+  assert.ok(question > verdictPos && question < budget);
+  assert.ok(budget < answer && answer < actionbarPos);
+  assert.equal((html.slice(verdictPos, answer).match(/<input /g) || []).length, 1);
   assert.ok(verdictPos < layoutPos, 'verdict strip precedes the scenario inputs and room table');
   assert.ok(html.includes('id="verdict-line"'), 'verdict line has a stable DOM id');
   assert.ok(runtime['js/app.js'].includes('renderVerdict(currentPlan)'), 'app renders the verdict');
@@ -282,7 +287,7 @@ test('preset controls resynchronize after edits and removal restores keyboard fo
 });
 
 test('static fallback text matches the narrowed runtime preset and next-funding copy', () => {
-  assert.ok(html.includes('Show me'));
+  assert.doesNotMatch(html, /demo-btn|optimize-btn|Show me|Recompute allocation/);
   assert.ok(html.includes('Full-campus grant round'));
   assert.ok(html.includes('Best single additions if more funding arrives'));
   assert.ok(!html.includes('Run smoke-day budget demo'));
@@ -367,7 +372,7 @@ test('category meaning never relies on colour alone because category name, numbe
 test('touch targets are sized to at least 44 px in CSS', () => {
   assert.ok(/button \{[^}]*min-width: 44px; min-height: 44px/.test(css));
   assert.ok(/\.seg > span \{[^}]*min-height: 44px/.test(css));
-  assert.ok(/\.demo \{[^}]*min-height: 52px/.test(css));
+  assert.ok(/\.money-box \{[^}]*min-height: 52px/.test(css));
   assert.ok(/\.print, \.secondary \{[^}]*min-height: 44px/.test(css));
   assert.ok(/\.room-table input, \.room-table select, \.plan-table input \{[^}]*min-height: 44px/.test(css));
 });
@@ -471,8 +476,8 @@ for (const [fg, bg] of barPairs) {
   });
 }
 
-test('service worker cache name is bumped to v2026-12-30-v14', () => {
-  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2026-12-30-v14'"), 'cache version bumped');
+test('service worker cache name is bumped to v2027-01-01-v15', () => {
+  assert.ok(sw.includes("const CACHE_NAME = 'school-air-action-planner-v2027-01-01-v15'"), 'cache version bumped');
 });
 
 test('visible on-screen AI disclosure footer shows the verbatim disclosure and is hidden in print while print keeps its own', () => {

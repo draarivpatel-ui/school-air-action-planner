@@ -1,52 +1,29 @@
-# Judge Brief: School Air Action Planner
+# Which rooms should your PTA fund first for cleaner air?
 
 ## The problem
 
-Wildfire smoke events are increasing in frequency and severity. When smoke hits, schools must decide quickly which classrooms get limited clean-air funding. Today that decision is made without data, leading to inequitable outcomes: portable classrooms and nurse offices, which often house the most vulnerable students, are frequently last in line.
+A PTA treasurer has `$1,500` to plan for wildfire smoke. Giving the library a portable cleaner instead of a filter upgrade could leave another classroom without funding. What would justify that trade?
 
 ## The solution
 
-School Air Action Planner is a free, offline, no-login web tool that turns three inputs into a board-ready funding plan:
-
-1. One outdoor PM2.5 reading (from any weather or air-quality app)
-2. A campus room inventory (room type, size, students, hours, existing filters)
-3. A grant budget in whole dollars
-
-The tool solves an exact optimization problem: given the budget, which combination of filter upgrades and portable air cleaners reduces student exposure the most? The answer is a ranked purchase plan with per-room costs, modeled air-quality improvement, and a one-page printable proposal.
+In [School Air Action Planner](../index.html), change the budget and read the purchase list. The eight-room example spends `$1,498` on two HEPA cleaners and two MERV 13 upgrades. Modeled PM2.5 falls from 77.1 to 32.4 in the four funded rooms and from 76.7 to 54.8 micrograms per cubic meter school-wide. Both averages weight each room by student-hours. No room reaches 9.0.
 
 ## What makes it innovative
 
-- **Exact, not approximate.** The optimizer solves a multiple-choice knapsack problem in whole dollars using dynamic programming. Every dollar is accounted for. The plan never exceeds the budget.
-- **Radically transparent.** Every assumption is documented in the source. Filtration factors cite ASHRAE 52.2-2017 minimums. Costs are editable planning values, not hidden constants.
-- **Honest by design.** The tool states clearly what it does not do: it is not medical advice, not a sensor feed, not a substitute for an HVAC professional. AI coding tools wrote most of the code and tests.
-- **Bilingual from day one.** Full English and Spanish support with localized room names, interface, print proposal, and grant memo.
-- **Multi-year budget clarity.** A five-year total cost of ownership panel shows year-by-year costs for the actual selected plan, so a school board sees the full maintenance commitment, not just year 1.
-- **Equity sensitivity analysis.** A read-only what-if view re-runs the optimizer with vulnerability-weighted student-hours for nurse offices and portable classrooms, showing exactly how the allocation would shift under an equity-focused objective without changing the default plan.
-- **Interactive funding explorer.** An extra `$500` in the demo shifts `$274` away from one classroom. The explorer shows which rooms gain or lose equipment and how each change affects modeled PM2.5.
+The planner shows which purchases depend on a filter assumption. At 50% capture instead of 85%, the library gets a HEPA cleaner, both filter upgrades disappear and the plan costs `$1,320`. Raise the budget to `$2,500` and the purchase list holds steady across both assumptions. The [calculation and source](../README.md#reproduce-one-number) are available for review.
 
 ## Community impact potential
 
-- A school can go from outdoor air reading to a board-ready proposal in under ten minutes.
-- The tool is free, offline-capable, and runs on any device with a browser. No IT infrastructure required.
-- The equity check specifically flags unfunded nurse offices and portable classrooms, making invisible inequities visible to decision-makers.
-- The printed proposal and grant memo lower the barrier for PTAs and school boards to apply for clean-air funding.
-
-## Feasibility
-
-- Zero dependencies, zero build step, zero cost to host. The entire app is static files on any web host or even a USB stick.
-- 402 automated tests verify the physics, optimizer, accessibility, privacy, and bilingual parity.
-- Works offline after first load via a service worker. No user data leaves the device.
+Bring a bilingual budget proposal to a meeting and ask who is left out. At `$2,000` the demo funds the nurse office. At `$2,500` it drops that purchase. Doubling the weight on nurse and portable rooms leaves the original `$1,500` plan unchanged. At 3.3 times the weight, the nurse office replaces Grade 4.
 
 ## Honest limitations
 
-- Modeled projections, not measurements. The tool has not been piloted in a real school.
-- Screening aid only. Not medical advice. Emergency decisions need qualified staff.
-- PM2.5 only. Ozone, CO2, humidity, noise, and electrical capacity are outside the model.
+The prototype has not been piloted in a school. It models PM2.5 in up to 12 rooms. It offers three price estimates and fixed airflow by room type. Staff must verify local costs, equipment compatibility and priorities. This is a screening aid and not medical advice.
 
-## Verification
+## Feasibility
 
-- 402 of 402 Node tests pass (physics, optimizer, CSV safety, i18n parity, accessibility, privacy)
-- 258 of 258 headless browser checks pass (desktop, mobile, print, offline, dark mode)
-- WCAG 2.1 AA contrast in light and dark modes
-- OWASP CSV formula-injection neutralization on all exports
-- Strict Content-Security-Policy: no external requests, no analytics, no cookies
+The browser app works offline after caching and needs no account. It solves a multiple-choice knapsack in whole dollars for the exact best reduction in student-hour exposure above 9.0 within its equipment menu.
+
+**Node tests: 407 of 407 pass.** Checks include model arithmetic, bilingual text, CSV escaping and selected WCAG 2.1 AA contrast thresholds.
+
+AI coding tools wrote most of the code and tests.

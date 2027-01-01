@@ -94,6 +94,12 @@
         hours: num1(s.fundedImpact.studentHours),
       }));
     }
+    if (s.totalStudentHours) {
+      lines.push(t('verdict.school', {
+        before: num1(s.baselineExposure / s.totalStudentHours),
+        after: num1(s.finalExposure / s.totalStudentHours),
+      }));
+    }
     lines.push(t('memo.coverageLine', {
       before: num1(s.baselineCoveragePct),
       after: num1(s.finalCoveragePct),

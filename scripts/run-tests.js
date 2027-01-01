@@ -33,10 +33,12 @@ if (!Number.isInteger(total) || !Number.isInteger(passed) || passed !== total) {
   process.exit(1);
 }
 
-const readme = readFileSync(join(root, 'README.md'), 'utf8');
 const expected = `Node tests: ${passed} of ${total} pass`;
-if (!readme.includes(expected)) {
-  console.error(`TEST COUNT ERROR  README does not contain "${expected}"`);
-  process.exit(1);
+for (const file of ['README.md', 'docs/judge-brief.md']) {
+  const content = readFileSync(join(root, file), 'utf8');
+  if (!content.includes(expected)) {
+    console.error(`TEST COUNT ERROR  ${file} does not contain "${expected}"`);
+    process.exit(1);
+  }
 }
-console.log(`TEST COUNT  README matches ${passed} of ${total} passing tests`);
+console.log(`TEST COUNT  README and judge brief match ${passed} of ${total} passing tests`);

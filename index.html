@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'none'; connect-src 'none'; media-src 'none'; manifest-src 'none'; worker-src 'self'; child-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="description" content="Allocate a school clean-air grant across rooms with transparent HVAC, MERV and portable HEPA planning math. Offline and no login.">
+<meta name="description" content="Which rooms should your PTA fund first for cleaner air? Set a budget, compare rooms and print a plan for wildfire smoke. No login required.">
 <meta property="og:title" content="School Air Action Planner">
-<meta property="og:description" content="Allocate a school clean-air grant across rooms with transparent HVAC, MERV and portable HEPA planning math. Offline and no login.">
+<meta property="og:description" content="Which rooms should your PTA fund first for cleaner air? Set a budget, compare rooms and print a plan for wildfire smoke. No login required.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://aariv.xyz/school-air-action-planner/">
 <meta property="og:image" content="https://aariv.xyz/school-air-action-planner/docs/og-preview.png">
@@ -16,7 +16,7 @@
 <meta property="og:image:alt" content="School Air Action Planner: from an outdoor PM2.5 value to a ranked clean-air funding plan for a school campus.">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="School Air Action Planner">
-<meta name="twitter:description" content="Allocate a school clean-air grant across rooms with transparent HVAC, MERV and portable HEPA planning math. Offline and no login.">
+<meta name="twitter:description" content="Which rooms should your PTA fund first for cleaner air? Set a budget, compare rooms and print a plan for wildfire smoke. No login required.">
 <meta name="twitter:image" content="https://aariv.xyz/school-air-action-planner/docs/og-preview.png">
 <meta name="twitter:image:alt" content="School Air Action Planner: from an outdoor PM2.5 value to a ranked clean-air funding plan for a school campus.">
 <title>School Air Action Planner</title>
@@ -43,15 +43,26 @@
   </header>
 
   <section class="verdict-strip" aria-labelledby="verdict-title">
-    <h2 id="verdict-title" class="visually-hidden" data-i18n="verdict.title">Classroom Air Verdict</h2>
-    <p class="verdict-line" id="verdict-line">Enter valid inputs to see the live classroom air verdict.</p>
+    <h2 id="verdict-title" data-i18n="verdict.title">Which rooms should your PTA fund first for cleaner air?</h2>
+    <div class="decision">
+      <div>
+        <label class="field-label" for="budget-input" data-i18n="scenario.budget">First-year budget</label>
+        <div class="money-box">
+          <span aria-hidden="true">$</span>
+          <input id="budget-input" type="number" inputmode="numeric" min="0" max="100000" step="1" value="1500">
+        </div>
+        <p class="pm-error" id="budget-error" role="alert" hidden data-i18n="error.budget">Enter a whole-dollar budget from 0 to 100000.</p>
+      </div>
+      <div>
+        <p class="pm-error" id="link-error" role="alert" hidden data-i18n="error.roomLink">Link not loaded. This planner supports up to 12 rooms. The plan below is unchanged.</p>
+        <p class="verdict-line" id="verdict-line">Enter valid inputs to see the live classroom air verdict.</p>
+        <p id="purchases"></p>
+      </div>
+    </div>
+    <p id="smoke-check" hidden><strong id="smoke-result"></strong> <span id="smoke-detail"></span></p>
   </section>
 
   <section class="actionbar" data-i18n-aria="actions.label" aria-label="Actions">
-    <button type="button" class="demo" id="demo-btn" data-i18n="actions.demo" data-i18n-aria="actions.demoLabel" aria-label="Show me the wildfire smoke scenario">Show me</button>
-    <button type="button" class="demo" id="optimize-btn" data-i18n="actions.optimize">Recompute allocation</button>
-    <button type="button" class="secondary" id="csv-btn" data-i18n="actions.csv">Download CSV</button>
-    <button type="button" class="print" id="print-btn" data-i18n="actions.print">Print budget proposal</button>
     <fieldset class="presets">
       <legend class="visually-hidden" data-i18n="presets.legend">Demo scenarios</legend>
       <label class="seg"><input type="radio" name="preset" value="wildfire" checked><span data-i18n="preset.wildfire">Wildfire smoke grant</span></label>
@@ -59,6 +70,8 @@
       <label class="seg"><input type="radio" name="preset" value="district"><span data-i18n="preset.district">Full-campus grant round</span></label>
       <label class="seg"><input type="radio" name="preset" value="custom"><span data-i18n="preset.custom">Custom</span></label>
     </fieldset>
+    <button type="button" class="secondary" id="csv-btn" data-i18n="actions.csv">Download CSV</button>
+    <button type="button" class="print" id="print-btn" data-i18n="actions.print">Print budget proposal</button>
   </section>
 
   <main class="layout">
@@ -87,15 +100,7 @@
       </section>
 
       <section class="card control" aria-labelledby="budget-title">
-        <h3 id="budget-title" class="control-title" data-i18n="scenario.budgetTitle">Grant budget</h3>
-        <label class="field-label" for="budget-input" data-i18n="scenario.budget">Available first-year grant budget</label>
-        <div class="money-box">
-          <span aria-hidden="true">$</span>
-          <input id="budget-input" type="number" inputmode="numeric" min="0" max="100000" step="1" value="1500">
-        </div>
-        <p class="pm-error" id="budget-error" role="alert" hidden data-i18n="error.budget">Enter a whole-dollar budget from 0 to 100000.</p>
-        <p class="help" data-i18n="scenario.budgetHelp">The optimizer uses whole-dollar planning costs and never exceeds this amount in the selected cost case.</p>
-
+        <h3 id="budget-title" class="control-title" data-i18n="scenario.budgetTitle">Equipment costs</h3>
         <fieldset class="costcases">
           <legend data-i18n="scenario.costCase">Planning cost case</legend>
           <label class="seg"><input type="radio" name="costcase" value="low"><span data-i18n="cost.low">Low estimate</span></label>
@@ -107,7 +112,8 @@
           <input id="box-toggle" type="checkbox">
           <span data-i18n="scenario.box">Include box-fan filter kits</span>
         </label>
-        <p class="help" data-i18n="scenario.boxHelp">Off by default because some districts do not allow them. Commercial portable HEPA units remain available either way.</p>
+        <p id="kit-comparison" hidden></p>
+        <p class="help" data-i18n="scenario.boxHelp">Check local approval first. The example assumes one fan, four filters, 260 cfm and $160 at middle cost.</p>
       </section>
     </aside>
 
@@ -221,7 +227,7 @@
               <div class="curve-milestone-row" id="curve-milestone-row"></div>
             </fieldset>
             <p class="visually-hidden" id="curve-readout" role="status" aria-live="polite"></p>
-            <p class="help" data-i18n="curve.help">Each point runs the exact optimizer at that budget. The curve shows how student-hours at or below 9.0 µg/m³ and the exposure reduction index grow as the grant grows. The knee marks the step with the steepest marginal gain per $1,000.</p>
+            <p class="help" data-i18n="curve.help">Each point shows the modeled drop in exposure across all rooms at that budget. The ring marks the largest gain in percentage points per $1,000.</p>
           </section>
 
           <section class="card stress-card" aria-labelledby="stress-heading">
@@ -421,11 +427,21 @@
             <p class="help" data-i18n="funding.help">Compare the current plan with a new allocation. A larger budget can move equipment between rooms. The total budget is capped at $100,000. Your current plan stays unchanged.</p>
           </section>
 
+          <section class="card methods" aria-labelledby="limits-heading">
+            <h2 id="limits-heading" data-i18n="limits.heading">Where this tool loses</h2>
+            <p data-i18n="limits.body">The model counts time in a room, so a small nurse office can lose funding as the budget grows. In the wildfire demo it gets a filter at $2,000 and nothing at $2,500. Review local priorities, airflow and quotes with facilities staff. The app uses fixed airflow by room type and three price estimates.</p>
+          </section>
+
+          <section class="card methods" aria-labelledby="reproduce-heading">
+            <h2 id="reproduce-heading" data-i18n="reproduce.heading">Reproduce one number</h2>
+            <p data-i18n="reproduce.body">Choose Wildfire smoke grant with the eight demo rooms, $1,500, outdoor PM2.5 of 148.6, middle costs and kits off. Download CSV. Multiply final_pm25 by students and hours_per_day for each room. Sum all eight products and divide by 1,652 student-hours. Round to 54.8 µg/m³.</p>
+          </section>
+
           <section class="card methods" aria-labelledby="methods-heading">
             <h2 id="methods-heading" data-i18n="methods.heading">Transparent planning method</h2>
             <p data-i18n="methods.optimizer">The optimizer evaluates a finite menu of MERV 13 and portable-unit packages for each room, then solves a multiple-choice knapsack exactly in whole dollars. The objective is the largest reduction in student-hours of exposure above 9.0 µg/m³.</p>
             <p data-i18n="methods.model">Each room is a well-mixed screening volume. Outdoor air enters at the room-type rate, PM2.5 penetrates at 80 percent, particles settle at 0.2 air changes per hour, and filtration adds clean-air changes. Costs are editable planning assumptions in the source, not quotes.</p>
-            <p data-i18n="methods.filtration">Filtration factors are planning assumptions, not ASHRAE 52.2 ratings. ASHRAE 52.2 sets no E1 (0.3-1 µm) or E2 (1-3 µm) minimum for MERV 8, so its 0.20 factor is a coarse-filter assumption. ASHRAE 52.2-2017 requires MERV 13 to capture at least 50 percent of E1 (0.3-1 µm) particles (below 75 percent, or it would rate MERV 14), at least 85 percent of E2 (1-3 µm), and at least 90 percent of E3 (3-10 µm). The 0.85 factor matches the E2 floor and stays an upper-bound planning value, not a fine-particle guarantee.</p>
+            <p data-i18n="methods.filtration">For MERV 13, ASHRAE 52.2-2017 specifies at least 50 percent capture at 0.3-1 µm and 85 percent at 1-3 µm. This plan assumes 0.85. The wildfire smoke check uses 0.50 for finer particles. Both use 0.20 for MERV 8. Actual performance may differ.</p>
             <p data-i18n="methods.costs">A MERV 13 upgrade is modeled only where the room is marked as MERV 8 or unknown. Commercial HEPA units are modeled at 450 cfm each. Optional box-fan filter kits are modeled at 260 cfm each and capped at two per room.</p>
             <p data-i18n="methods.weighting">The objective uses unweighted student-hours. It does not rank medical sensitivity, so nurse-office and high-risk occupancy decisions still need local review.</p>
           </section>
@@ -462,6 +478,7 @@
     <p id="s-outdoor"></p>
     <p id="s-budget"></p>
     <p id="s-impact"></p>
+    <p id="s-school"></p>
     <p id="s-coverage"></p>
     <p id="s-exposure"></p>
   </section>
@@ -493,7 +510,7 @@
     <div>
       <h2 data-i18n="print.method">Method and assumptions</h2>
       <p data-i18n="methods.optimizer">The optimizer evaluates a finite menu of MERV 13 and portable-unit packages for each room, then solves a multiple-choice knapsack exactly in whole dollars. The objective is the largest reduction in student-hours of exposure above 9.0 µg/m³.</p>
-      <p data-i18n="methods.filtration">Filtration factors are planning assumptions, not ASHRAE 52.2 ratings. ASHRAE 52.2 sets no E1 (0.3-1 µm) or E2 (1-3 µm) minimum for MERV 8, so its 0.20 factor is a coarse-filter assumption. ASHRAE 52.2-2017 requires MERV 13 to capture at least 50 percent of E1 (0.3-1 µm) particles (below 75 percent, or it would rate MERV 14), at least 85 percent of E2 (1-3 µm), and at least 90 percent of E3 (3-10 µm). The 0.85 factor matches the E2 floor and stays an upper-bound planning value, not a fine-particle guarantee.</p>
+      <p data-i18n="methods.filtration">For MERV 13, ASHRAE 52.2-2017 specifies at least 50 percent capture at 0.3-1 µm and 85 percent at 1-3 µm. This plan assumes 0.85. The wildfire smoke check uses 0.50 for finer particles. Both use 0.20 for MERV 8. Actual performance may differ.</p>
       <p data-i18n="methods.costs">A MERV 13 upgrade is modeled only where the room is marked as MERV 8 or unknown. Commercial HEPA units are modeled at 450 cfm each. Optional box-fan filter kits are modeled at 260 cfm each and capped at two per room.</p>
       <p data-i18n="methods.weighting">The objective uses unweighted student-hours. It does not rank medical sensitivity, so nurse-office and high-risk occupancy decisions still need local review.</p>
     </div>

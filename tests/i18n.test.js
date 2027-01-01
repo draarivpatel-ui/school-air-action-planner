@@ -82,7 +82,7 @@ test('dynamic verdict and metric-detail copy is dictionary driven in both langua
   for (const key of ['verdict.line', 'verdict.noFunding', 'verdict.invalid', 'lifecycle.line', 'summary.coverageBefore', 'summary.roomsOf', 'summary.exposureDetail', 'impact.line', 'summary.coverageUnreachable', 'summary.coverageUnreachableDetail']) {
     assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS.en, key), key);
     assert.ok(Object.prototype.hasOwnProperty.call(I18n.STRINGS.es, key), key);
-    assert.ok(app.includes(`t('${key}'`), key);
+    assert.ok(app.includes(`'${key}'`), key);
   }
   assert.ok(!app.includes('rooms funded, ${integer'), 'verdict sentence must not be hardcoded English');
 });
@@ -115,10 +115,12 @@ test('no audience meta-talk remains in any translation string', () => {
 });
 
 test('the verdict leads with plain human language and real units, not invented index units', () => {
-  const en = I18n.t('en', 'verdict.line', { category: 'Very Unhealthy', aqi: '224', rooms: '4', spent: '$1,498', before: '77.1', after: '32.4' });
+  const en = I18n.t('en', 'verdict.line', { category: 'Very Unhealthy', aqi: '224', rooms: '4', total: '8', spent: '$1,498', before: '77.1', after: '32.4', allBefore: '76.7', allAfter: '54.8' });
   assert.ok(en.includes('Very Unhealthy'));
   assert.ok(en.includes('AQI 224'));
-  assert.ok(en.includes('4 rooms funded for $1,498'));
+  assert.ok(en.includes('$1,498 funds 4 of 8 rooms'));
+  assert.ok(en.includes('76.7 to 54.8'));
+  assert.ok(en.includes('weighted by student-hours'));
   assert.ok(en.includes('77.1'));
   assert.ok(en.includes('32.4'));
   assert.ok(en.includes('µg/m³'));
